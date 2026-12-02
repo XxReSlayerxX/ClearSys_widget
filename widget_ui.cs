@@ -306,6 +306,7 @@ namespace ClearSys_widget
         static long _mensajeHasta;
 
         static IntPtr _hook = IntPtr.Zero;
+        static long _ultimoTopmost;
         static long _despiertoHasta;
         static bool _sobreElevado;
 
@@ -377,7 +378,7 @@ namespace ClearSys_widget
                 uFlags = 1 | 2 | 4,              // NIF_MESSAGE | NIF_ICON | NIF_TIP
                 uCallbackMessage = WM_TRAY,
                 hIcon = _iconoTray,
-                szTip = "MiWidget"
+                szTip = "ClearSys_widget"
             };
             W.Shell_NotifyIconW(0, ref nid);     // NIM_ADD
         }
@@ -1011,7 +1012,16 @@ namespace ClearSys_widget
 
                 case WM_TIMER:
                     {
-                        if ((int)wp.ToInt64() == ID_TIMER_RATON) { TickRaton(hwnd); return IntPtr.Zero; }
+                        if ((int)wp.ToInt64() == ID_TIMER_RATON)
+                        {
+                            TickRaton(hwnd);
+                            if (S.Encima && !_moviendo && Environment.TickCount64 - _ultimoTopmost > 500)
+                            {
+                                _ultimoTopmost = Environment.TickCount64;
+                                N.SetWindowPos(hwnd, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
+                            }
+                            return IntPtr.Zero;
+                        }
                         if (_oculto) { S.Activo = 0; return IntPtr.Zero; }   // oculto = hibernando
 
                         // Comprobar si el mensaje temporal ha expirado.
@@ -1511,7 +1521,7 @@ namespace ClearSys_widget
                 if (y < mi.rcWork.Top) y = mi.rcWork.Top;
             }
 
-            _hAjustes = W.CreateWindowExW(exEstilo, "MiWidgetAjustes", "Ajustes", WS_POPUP, x, y, w, h, dueno, IntPtr.Zero, Inst, IntPtr.Zero);
+            _hAjustes = W.CreateWindowExW(exEstilo, "ClearSys_widgetAjustes", "Ajustes", WS_POPUP, x, y, w, h, dueno, IntPtr.Zero, Inst, IntPtr.Zero);
             if (_hAjustes != IntPtr.Zero)
             {
                 // Esquinas redondeadas
@@ -1555,10 +1565,10 @@ namespace ClearSys_widget
             IntPtr iconoGrande = CargarIcono(W.GetSystemMetrics(11));    // SM_CXICON
             IntPtr iconoPeq = CargarIcono(W.GetSystemMetrics(49));       // SM_CXSMICON
 
-            var wc = new WNDCLASS { lpfnWndProc = _procWidget, hInstance = hInst, lpszClassName = "MiWidgetClase", hCursor = flecha, hIcon = iconoGrande };
+            var wc = new WNDCLASS { lpfnWndProc = _procWidget, hInstance = hInst, lpszClassName = "ClearSys_widgetClase", hCursor = flecha, hIcon = iconoGrande };
             W.RegisterClassW(ref wc);
 
-            var wa = new WNDCLASS { lpfnWndProc = _procAjustes, hInstance = hInst, lpszClassName = "MiWidgetAjustes", hCursor = flecha };
+            var wa = new WNDCLASS { lpfnWndProc = _procAjustes, hInstance = hInst, lpszClassName = "ClearSys_widgetAjustes", hCursor = flecha };
             W.RegisterClassW(ref wa);
 
             // Posición guardada (si sigue dentro de algún monitor) o esquina superior derecha
@@ -1574,7 +1584,7 @@ namespace ClearSys_widget
 
             // WS_EX_TOOLWINDOW = NO aparece en la barra de tareas normal (el acceso es el icono de la bandeja)
             uint exWidget = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | (S.Encima ? WS_EX_TOPMOST : 0);
-            _hwnd = W.CreateWindowExW(exWidget, "MiWidgetClase", "MiWidget", WS_POPUP, x, y, _ancho, Cfg.ALTO,
+            _hwnd = W.CreateWindowExW(exWidget, "ClearSys_widgetClase", "ClearSys_widget", WS_POPUP, x, y, _ancho, Cfg.ALTO,
                 IntPtr.Zero, IntPtr.Zero, hInst, IntPtr.Zero);
             if (_hwnd == IntPtr.Zero) return;
 

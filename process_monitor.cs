@@ -21,15 +21,24 @@ namespace ClearSys_widget
     // =====================================================================
     static class Locales
     {
-        static ulong _antIdle, _antKernel, _antUser;
+        // ---- Ajustes de estabilidad de la CPU ----
+        const int MIN_MEDICION_MS = 400;     // se ignoran lecturas más seguidas que esto (muestras demasiado cortas = ruido)
+        const double SUAVIZADO_CPU = 0.5;    // 0..1: peso de la lectura nueva (más bajo = más suave; 1 = sin suavizar)
 
-        public static void ReiniciarCpu() { _antIdle = 0; _antKernel = 0; _antUser = 0; }
+        static ulong _antIdle, _antKernel, _antUser;
+        static long _tAnt;
+        static double _cpuSuave = -1;
+
+        public static void ReiniciarCpu() { _antIdle = 0; _antKernel = 0; _antUser = 0; _tAnt = 0; _cpuSuave = -1; }
 
         public static void Actualizar()
         {
             if (S.Mostrar[It.CPU])
             {
-                if (N.GetSystemTimes(out ulong i, out ulong k, out ulong u))
+                long ahora = Environment.TickCount64;
+                bool muestraCorta = _antIdle != 0 && ahora - _tAnt < MIN_MEDICION_MS;
+
+                if (!muestraCorta && N.GetSystemTimes(out ulong i, out ulong k, out ulong u))
                 {
                     if (_antIdle != 0)
                     {
@@ -38,10 +47,13 @@ namespace ClearSys_widget
                         if (dTotal > 0)
                         {
                             double cpu = 100.0 * (double)(dTotal - dIdle) / (double)dTotal;
-                            S.Valor[It.CPU] = (int)(cpu + 0.5);
+                            if (_cpuSuave < 0) _cpuSuave = cpu;
+                            else _cpuSuave += SUAVIZADO_CPU * (cpu - _cpuSuave);
+                            S.Valor[It.CPU] = (int)(_cpuSuave + 0.5);
                         }
                     }
                     _antIdle = i; _antKernel = k; _antUser = u;
+                    _tAnt = ahora;
                 }
             }
             else
@@ -128,7 +140,11 @@ namespace ClearSys_widget
         delegate int FnHandle(uint index, out IntPtr dev);
         delegate int FnTemp(IntPtr dev, int sensor, out uint temp);
 
+        [StructLayout(LayoutKind.Sequential)] struct Uso { public uint gpu, memoria; }
+        delegate int FnUso(IntPtr dev, out Uso uso);
+
         static FnTemp _temp;
+        static FnUso _uso;
         static IntPtr _dev;
 
         public static bool Iniciar()
@@ -148,8 +164,24 @@ namespace ClearSys_widget
                 var handle = Marshal.GetDelegateForFunctionPointer<FnHandle>(pHandle);
                 _temp = Marshal.GetDelegateForFunctionPointer<FnTemp>(pTemp);
 
+                // Uso de GPU según NVML (el mismo dato que muestran Afterburner/RTSS). Opcional.
+                if (NativeLibrary.TryGetExport(m, "nvmlDeviceGetUtilizationRates", out IntPtr pUso))
+                    _uso = Marshal.GetDelegateForFunctionPointer<FnUso>(pUso);
+
                 if (init() != 0) return false;
                 if (handle(0, out _dev) != 0) return false;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static bool LeerUso(out uint u)
+        {
+            u = 0;
+            try
+            {
+                if (_uso == null || _uso(_dev, out Uso x) != 0) return false;
+                u = x.gpu;
                 return true;
             }
             catch { return false; }
@@ -200,27 +232,34 @@ namespace ClearSys_widget
                         continue;
                     }
 
+                    // NVML se inicia si hace falta para el uso o para la temperatura
+                    if (!nvmlIntentado && (S.Mostrar[It.GPU] || S.Mostrar[It.GPUTEMP])) { nvmlIntentado = true; nvmlOk = Nvml.Iniciar(); }
+
                     // ---- Uso de GPU ----
+                    // NVIDIA: NVML (coincide con RTSS/Afterburner). Otras GPU: contadores de Windows.
                     if (S.Mostrar[It.GPU])
                     {
-                        if (!pdhIntentado)
+                        if (nvmlOk && Nvml.LeerUso(out uint uso)) S.Valor[It.GPU] = (int)uso;
+                        else
                         {
-                            pdhIntentado = true;
-                            if (N.PdhOpenQueryW(null, IntPtr.Zero, out q) == 0 &&
-                                N.PdhAddEnglishCounterW(q, "\\GPU Engine(*)\\Utilization Percentage", IntPtr.Zero, out c) == 0)
+                            if (!pdhIntentado)
                             {
-                                N.PdhCollectQueryData(q);
-                                pdhListo = true;
+                                pdhIntentado = true;
+                                if (N.PdhOpenQueryW(null, IntPtr.Zero, out q) == 0 &&
+                                    N.PdhAddEnglishCounterW(q, "\\GPU Engine(*)\\Utilization Percentage", IntPtr.Zero, out c) == 0)
+                                {
+                                    N.PdhCollectQueryData(q);
+                                    pdhListo = true;
+                                }
                             }
+                            S.Valor[It.GPU] = pdhListo ? Pdh.LeerGpu(q, c) : -1;
                         }
-                        S.Valor[It.GPU] = pdhListo ? Pdh.LeerGpu(q, c) : -1;
                     }
                     else S.Valor[It.GPU] = -1;
 
                     // ---- Temperatura de GPU (solo NVIDIA) ----
                     if (S.Mostrar[It.GPUTEMP])
                     {
-                        if (!nvmlIntentado) { nvmlIntentado = true; nvmlOk = Nvml.Iniciar(); }
                         S.Valor[It.GPUTEMP] = (nvmlOk && Nvml.LeerTemp(out uint t)) ? (int)t : -1;
                     }
                     else S.Valor[It.GPUTEMP] = -1;

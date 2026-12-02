@@ -644,6 +644,12 @@ namespace ClearSys_widget
         {
             int v = S.Valor[i];
             color = Cfg.COLOR_TEXTO;
+            if (i == It.GPUTEMP)
+            {
+                if (v < 0) return It.Etiqueta[i] + " --\u00B0C";
+                if (v >= Cfg.UMBRAL_TEMP_ALTA) color = Cfg.COLOR_TEMP_ALTA;   // rojo si pasa el umbral
+                return It.Etiqueta[i] + " " + v + "\u00B0C";
+            }
             return v < 0 ? It.Etiqueta[i] + " --%" : It.Etiqueta[i] + " " + v + "%";
         }
 
@@ -732,6 +738,7 @@ namespace ClearSys_widget
                     AgregarTray(hwnd);
                     Locales.Actualizar();
                     W.SetTimer(hwnd, (UIntPtr)ID_TIMER, (uint)Cfg.INTERVALO_DATOS_MS, IntPtr.Zero);
+                    Gpu.Iniciar();     // hilo que mide uso y temperatura de la GPU
                     return IntPtr.Zero;
 
                 case WM_TRAY:

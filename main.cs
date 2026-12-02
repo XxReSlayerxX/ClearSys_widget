@@ -27,12 +27,12 @@ namespace ClearSys_widget
 
     static class It
     {
-        public const int CPU = 0, RAM = 1, N = 2;
-        public static readonly string[] NombreCasilla = { "CPU (uso %)", "RAM (uso %)" };
-        public static readonly string[] Etiqueta = { "CPU", "RAM" };
-        public static readonly string[] Plantilla = { "CPU 100%", "RAM 100%" };
-        public static readonly string[] ClaveIni = { "MostrarCPU", "MostrarRAM" };
-        public static readonly bool[] MostrarInicial = { true, true };
+        public const int CPU = 0, GPU = 1, GPUTEMP = 2, RAM = 3, N = 4;
+        public static readonly string[] NombreCasilla = { "CPU (uso %)", "GPU (uso %)", "GPU (\u00B0C)", "RAM (uso %)" };
+        public static readonly string[] Etiqueta = { "CPU", "GPU", "GPU", "RAM" };
+        public static readonly string[] Plantilla = { "CPU 100%", "GPU 100%", "GPU 100\u00B0C", "RAM 100%" };
+        public static readonly string[] ClaveIni = { "MostrarCPU", "MostrarGPU", "MostrarGPUTemp", "MostrarRAM" };
+        public static readonly bool[] MostrarInicial = { true, false, false, true };
     }
 
     static class Est

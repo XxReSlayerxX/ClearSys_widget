@@ -1,4 +1,4 @@
-﻿// Procesos.cs - medición de CPU y RAM
+﻿// process_monitor.cs - medición de CPU, RAM y GPU (uso y temperatura)
 
 using System;
 using System.Collections.Generic;
@@ -13,7 +13,7 @@ using System.Threading;
 namespace ClearSys_widget
 {
     // #####################################################################
-    //  PROCESOS: MEDICIÓN (CPU y RAM)
+    //  PROCESOS: MEDICIÓN (CPU, RAM y GPU)
     // #####################################################################
 
     // =====================================================================
@@ -52,6 +52,183 @@ namespace ClearSys_widget
 
             if (S.Mostrar[It.RAM]) S.Valor[It.RAM] = (int)N.MemoriaActual().dwMemoryLoad;
             else S.Valor[It.RAM] = -1;
+        }
+    }
+
+    // =====================================================================
+    //  PDH (contadores de Windows): uso de GPU
+    // =====================================================================
+    static class Pdh
+    {
+        const uint PDH_MORE_DATA = 0x800007D2;
+        const uint PDH_FMT_DOUBLE = 0x200;
+
+        // Estructura PDH_FMT_COUNTERVALUE_ITEM_W en x64: szName(8) + CStatus(4) + pad(4) + double(8) = 24 bytes
+        public static List<KeyValuePair<string, double>> LeerArray(IntPtr c)
+        {
+            uint size = 0, count = 0;
+            uint s = N.PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, ref size, out count, IntPtr.Zero);
+            if (s != PDH_MORE_DATA || size == 0) return null;
+
+            IntPtr buf = Marshal.AllocHGlobal((int)size);
+            try
+            {
+                s = N.PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, ref size, out count, buf);
+                if (s != 0) return null;
+
+                var lista = new List<KeyValuePair<string, double>>();
+                for (int i = 0; i < count; i++)
+                {
+                    IntPtr it = IntPtr.Add(buf, i * 24);
+                    string nombre = Marshal.PtrToStringUni(Marshal.ReadIntPtr(it)) ?? "";
+                    int st = Marshal.ReadInt32(it, 8);
+                    if (st != 0 && st != 1) continue;     // VALID_DATA / NEW_DATA
+                    double v = BitConverter.Int64BitsToDouble(Marshal.ReadInt64(it, 16));
+                    lista.Add(new KeyValuePair<string, double>(nombre, v));
+                }
+                return lista;
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+
+        public static int LeerGpu(IntPtr q, IntPtr c)
+        {
+            if (N.PdhCollectQueryData(q) != 0) return -1;
+            var items = LeerArray(c);
+            if (items == null) return -1;
+
+            var grupos = new Dictionary<string, double>();
+            foreach (var kv in items)
+            {
+                string n = kv.Key;
+                int l = n.IndexOf("luid_", StringComparison.Ordinal);
+                int e = n.IndexOf("_engtype_", StringComparison.Ordinal);
+                if (l < 0 || e < 0) continue;
+                string tipo = n.Substring(e + 9);
+                int eng = n.IndexOf("_eng_", l, StringComparison.Ordinal);
+                string gpu = n.Substring(l, ((eng < 0) ? e : eng) - l);
+                string clave = gpu + "|" + tipo;
+                grupos.TryGetValue(clave, out double acc);
+                grupos[clave] = acc + kv.Value;
+            }
+
+            double mx = 0;
+            foreach (var v in grupos.Values) if (v > mx) mx = v;
+            if (mx > 100) mx = 100;
+            return (int)(mx + 0.5);
+        }
+    }
+
+    // =====================================================================
+    //  NVML (temperatura GPU NVIDIA)
+    // =====================================================================
+    static class Nvml
+    {
+        delegate int FnInit();
+        delegate int FnHandle(uint index, out IntPtr dev);
+        delegate int FnTemp(IntPtr dev, int sensor, out uint temp);
+
+        static FnTemp _temp;
+        static IntPtr _dev;
+
+        public static bool Iniciar()
+        {
+            try
+            {
+                IntPtr m;
+                if (!NativeLibrary.TryLoad("nvml.dll", out m) &&
+                    !NativeLibrary.TryLoad(@"C:\Program Files\NVIDIA Corporation\NVSMI\nvml.dll", out m))
+                    return false;
+
+                if (!NativeLibrary.TryGetExport(m, "nvmlInit_v2", out IntPtr pInit)) return false;
+                if (!NativeLibrary.TryGetExport(m, "nvmlDeviceGetHandleByIndex_v2", out IntPtr pHandle)) return false;
+                if (!NativeLibrary.TryGetExport(m, "nvmlDeviceGetTemperature", out IntPtr pTemp)) return false;
+
+                var init = Marshal.GetDelegateForFunctionPointer<FnInit>(pInit);
+                var handle = Marshal.GetDelegateForFunctionPointer<FnHandle>(pHandle);
+                _temp = Marshal.GetDelegateForFunctionPointer<FnTemp>(pTemp);
+
+                if (init() != 0) return false;
+                if (handle(0, out _dev) != 0) return false;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        public static bool LeerTemp(out uint t)
+        {
+            t = 0;
+            try { return _temp != null && _temp(_dev, 0, out t) == 0; }
+            catch { return false; }
+        }
+    }
+
+    // =====================================================================
+    //  GPU: hilo propio que mide uso (contadores de Windows) y temperatura (NVML)
+    //  Va aparte para que la lectura no frene la ventana. Solo mide lo que está
+    //  marcado en Ajustes, y se duerme cuando el widget está hibernado.
+    // =====================================================================
+    static class Gpu
+    {
+        static bool _iniciado;
+
+        public static void Iniciar()
+        {
+            if (_iniciado) return;
+            _iniciado = true;
+            new Thread(Run) { IsBackground = true, Name = "GPU" }.Start();
+        }
+
+        static void Run()
+        {
+            IntPtr q = IntPtr.Zero, c = IntPtr.Zero;
+            bool pdhIntentado = false, pdhListo = false;
+            bool nvmlIntentado = false, nvmlOk = false;
+            bool dormido = false;
+
+            while (S.Salir == 0)
+            {
+                try
+                {
+                    // Hibernado: no se mide nada
+                    if (S.Activo == 0) { dormido = true; Thread.Sleep(500); continue; }
+                    if (dormido)
+                    {
+                        dormido = false;
+                        if (pdhListo) N.PdhCollectQueryData(q);   // nueva muestra de referencia
+                        Thread.Sleep(1000);
+                        continue;
+                    }
+
+                    // ---- Uso de GPU ----
+                    if (S.Mostrar[It.GPU])
+                    {
+                        if (!pdhIntentado)
+                        {
+                            pdhIntentado = true;
+                            if (N.PdhOpenQueryW(null, IntPtr.Zero, out q) == 0 &&
+                                N.PdhAddEnglishCounterW(q, "\\GPU Engine(*)\\Utilization Percentage", IntPtr.Zero, out c) == 0)
+                            {
+                                N.PdhCollectQueryData(q);
+                                pdhListo = true;
+                            }
+                        }
+                        S.Valor[It.GPU] = pdhListo ? Pdh.LeerGpu(q, c) : -1;
+                    }
+                    else S.Valor[It.GPU] = -1;
+
+                    // ---- Temperatura de GPU (solo NVIDIA) ----
+                    if (S.Mostrar[It.GPUTEMP])
+                    {
+                        if (!nvmlIntentado) { nvmlIntentado = true; nvmlOk = Nvml.Iniciar(); }
+                        S.Valor[It.GPUTEMP] = (nvmlOk && Nvml.LeerTemp(out uint t)) ? (int)t : -1;
+                    }
+                    else S.Valor[It.GPUTEMP] = -1;
+                }
+                catch { /* un fallo puntual no debe tumbar el hilo */ }
+
+                Thread.Sleep(Cfg.INTERVALO_DATOS_MS);
+            }
         }
     }
 }

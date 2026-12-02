@@ -1,0 +1,4 @@
+# Archivos temporales y caché de Visual Studio
+.vs/
+[Bb]in/
+[Oo]bj/

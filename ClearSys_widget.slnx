@@ -1,6 +1,4 @@
 <Solution>
-  <Folder Name="/Elementos de la solución/">
-    <File Path=".gitignore" />
-  </Folder>
+  <Folder Name="/Elementos de la solución/" />
   <Project Path="ClearSys_widget.csproj" />
 </Solution>

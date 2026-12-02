@@ -896,7 +896,7 @@ namespace ClearSys_widget
         {
             int v = S.Valor[i];
             color = Cfg.COLOR_TEXTO;
-            if (i == It.GPUTEMP)
+            if (i == It.GPUTEMP || i == It.CPUTEMP)
             {
                 if (v < 0) return It.Etiqueta[i] + " --\u00B0C";
                 if (v >= Cfg.UMBRAL_TEMP_ALTA) color = Cfg.COLOR_TEMP_ALTA;   // rojo si pasa el umbral
@@ -994,6 +994,7 @@ namespace ClearSys_widget
                     Locales.Actualizar();
                     W.SetTimer(hwnd, (UIntPtr)ID_TIMER, (uint)Cfg.INTERVALO_DATOS_MS, IntPtr.Zero);
                     Gpu.Iniciar();     // hilo que mide uso y temperatura de la GPU
+                    CpuTemp.Iniciar();     // hilo que mide la temperatura de la CPU (PawnIO)
                     W.SetTimer(hwnd, (UIntPtr)ID_TIMER_RATON, (uint)Cfg.INTERVALO_RATON_MS, IntPtr.Zero);
                     return IntPtr.Zero;
 

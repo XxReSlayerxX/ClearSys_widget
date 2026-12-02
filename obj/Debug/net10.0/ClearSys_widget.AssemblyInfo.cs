@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("ClearSys_widget")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+cdc1b771127c7ab59b0dc9635330479e5c04d6b2")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+a4252037691cbece94f427d0c4bb64be7bdd9e0c")]
 [assembly: System.Reflection.AssemblyProductAttribute("ClearSys_widget")]
 [assembly: System.Reflection.AssemblyTitleAttribute("ClearSys_widget")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

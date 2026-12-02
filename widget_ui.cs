@@ -43,6 +43,18 @@ namespace ClearSys_widget
         public const int ENGRANAJE_TAM = 17;
         public const int ENGRANAJE_MARGEN_DERECHO = 12;
 
+        // ---- Candado (va a la izquierda del engranaje) ----
+        public const int CANDADO_TAM = 17;               // tamaño del candado (cuadrado)
+        public const int ESPACIO_ENTRE_BOTONES = 8;      // espacio entre el candado y el engranaje
+
+        // ---- Ocultar arriba (queda solo una flecha) ----
+        public const int OCULTAR_DISTANCIA_BORDE = 12;   // si el widget queda a menos de estos píxeles del borde superior, se oculta solo
+        public const int OCULTAR_RETARDO_MS = 800;       // tiempo con el ratón fuera del widget antes de ocultarse
+        public const int FLECHA_ANCHO = 44;              // tamaño de la flecha cuando está oculto
+        public const int FLECHA_ALTO = 14;
+        public const int FLECHA_ZONA_EXTRA = 8;          // margen alrededor de la flecha que cuenta como "acercar el ratón"
+        public const int INTERVALO_RATON_MS = 50;        // cada cuánto se mira el ratón (candado y flecha)
+
         public const int TEXTO_X_INICIO = 54;
         public const int ESPACIO_ENTRE_ITEMS = 16;
         public const int ESPACIO_ANTES_ENGRANAJE = 12;
@@ -59,6 +71,8 @@ namespace ClearSys_widget
         public static readonly int COLOR_ICONO_OCUPADO = Rgb(255, 180, 60);
         public static readonly int COLOR_RAYO = Rgb(0, 0, 0);
         public static readonly int COLOR_ENGRANAJE = Rgb(200, 200, 200);
+        public static readonly int COLOR_CANDADO_ABIERTO = Rgb(200, 200, 200);
+        public static readonly int COLOR_CANDADO_CERRADO = Rgb(255, 180, 60);
 
         public const int UMBRAL_TEMP_ALTA = 80;
         public const int INTERVALO_DATOS_MS = 1000;
@@ -203,6 +217,9 @@ namespace ClearSys_widget
         [DllImport(U)] public static extern bool GetMonitorInfoW(IntPtr mon, ref MONITORINFO mi);
         [DllImport(U, CharSet = CharSet.Unicode)] public static extern IntPtr LoadImageW(IntPtr inst, string name, uint type, int cx, int cy, uint flags);
 
+        [DllImport(U)] public static extern IntPtr GetWindowLongPtrW(IntPtr h, int index);
+        [DllImport(U)] public static extern IntPtr SetWindowLongPtrW(IntPtr h, int index, IntPtr value);
+
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern bool Shell_NotifyIconW(uint msg, ref NOTIFYICONDATA d);
 
         [DllImport(G)] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
@@ -235,7 +252,7 @@ namespace ClearSys_widget
         const uint WM_CREATE = 1, WM_DESTROY = 2, WM_ACTIVATE = 6, WM_PAINT = 0xF, WM_CLOSE = 0x10, WM_ERASEBKGND = 0x14,
             WM_SETCURSOR = 0x20, WM_SETICON = 0x80, WM_NCHITTEST = 0x84, WM_NCLBUTTONDOWN = 0xA1, WM_NCRBUTTONUP = 0xA5,
             WM_COMMAND = 0x111, WM_TIMER = 0x113, WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201, WM_LBUTTONUP = 0x202,
-            WM_RBUTTONUP = 0x205, WM_EXITSIZEMOVE = 0x232, WM_APP = 0x8000;
+            WM_RBUTTONUP = 0x205, WM_ENTERSIZEMOVE = 0x231, WM_EXITSIZEMOVE = 0x232, WM_APP = 0x8000;
         // Mensajes propios (de la ventana de ajustes hacia el widget)
         const uint WM_OPTIMIZACION_LISTA = WM_APP + 1, WM_LAYOUT_CAMBIO = WM_APP + 2, WM_ENCIMA_CAMBIO = WM_APP + 3, WM_TECLA_WIN = WM_APP + 4;
         // Mensaje del icono de la bandeja
@@ -245,10 +262,12 @@ namespace ClearSys_widget
         const uint WS_POPUP = 0x80000000;
         const uint WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000,
             WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
-        const int HTCLIENT = 1, HTCAPTION = 2;
+        const int HTCLIENT = 1, HTCAPTION = 2, HTTRANSPARENT = -1;
+        const uint WS_EX_TRANSPARENT = 0x20;     // la ventana deja pasar los clics
 
         const uint ID_MENU_SALIR = 1001, ID_MENU_AJUSTES = 1002;
         const int ID_TIMER = 1;
+        const int ID_TIMER_RATON = 2;            // temporizador rápido: candado y flecha
 
         // ---------- Posiciones verticales de la ventana de ajustes (calculadas desde AjCfg) ----------
         static readonly int Y_ENCIMA = AjCfg.LISTA_Y + It.N * AjCfg.FILA_ALTO + 8;     // fila "Mantener encima"
@@ -271,6 +290,15 @@ namespace ClearSys_widget
         static readonly int[] _xItem = new int[It.N];        // posición X de cada dato
         static readonly int[] _wItem = new int[It.N];        // ancho de cada dato
         static RECT _zonaEngranaje;
+        static RECT _zonaCandado;
+
+        // candado y ocultar arriba
+        static bool _bloqueado;        // candado cerrado: widget fijo e "invisible" para los clics
+        static bool _atravesar;        // la ventana deja pasar los clics (solo con candado cerrado)
+        static bool _oculto;           // widget plegado arriba: solo se ve la flecha
+        static bool _moviendo;         // el usuario está arrastrando el widget
+        static int _xReal, _yReal;     // posición real del widget mientras está oculto
+        static long _fueraDesde;       // desde cuándo el ratón está fuera del widget (para ocultarlo)
 
         static bool _optimizando;
         static ulong _basuraBytes, _ramBytes;
@@ -305,7 +333,7 @@ namespace ClearSys_widget
 
         static void GuardarPosicion()
         {
-            if (_hwnd == IntPtr.Zero) return;
+            if (_hwnd == IntPtr.Zero || _oculto) return;   // oculto: no guardar la posición de la flecha
             W.GetWindowRect(_hwnd, out RECT r);
             Ini.GuardarInt("X", r.Left);
             Ini.GuardarInt("Y", r.Top);
@@ -468,6 +496,8 @@ namespace ClearSys_widget
             // Añadir el espacio del engranaje y sus márgenes.
             _ancho = finContenido
                    + Cfg.ESPACIO_ANTES_ENGRANAJE
+                   + Cfg.CANDADO_TAM
+                   + Cfg.ESPACIO_ENTRE_BOTONES
                    + Cfg.ENGRANAJE_TAM
                    + Cfg.ENGRANAJE_MARGEN_DERECHO;
 
@@ -484,6 +514,11 @@ namespace ClearSys_widget
                 gx + Cfg.ENGRANAJE_TAM,
                 gy + Cfg.ENGRANAJE_TAM
             );
+
+            // Candado: a la izquierda del engranaje
+            int kx = gx - Cfg.ESPACIO_ENTRE_BOTONES - Cfg.CANDADO_TAM;
+            int ky = (Cfg.ALTO - Cfg.CANDADO_TAM) / 2;
+            _zonaCandado = R(kx, ky, kx + Cfg.CANDADO_TAM, ky + Cfg.CANDADO_TAM);
         }
 
 
@@ -503,6 +538,7 @@ namespace ClearSys_widget
         static void AplicarTamano(IntPtr hwnd)
         {
             CalcularLayout();
+            if (_oculto) return;   // oculto: el nuevo ancho se aplica al mostrarlo
 
             W.GetWindowRect(hwnd, out RECT r);
             int x = r.Left, y = r.Top;
@@ -519,6 +555,139 @@ namespace ClearSys_widget
             AplicarRegion(hwnd);
             W.InvalidateRect(hwnd, IntPtr.Zero, false);
             GuardarPosicion();
+        }
+
+        // =====================================================================
+        //  CANDADO Y OCULTAR ARRIBA
+        // =====================================================================
+        static RECT Inflar(RECT r, int d) { return R(r.Left - d, r.Top - d, r.Right + d, r.Bottom + d); }
+
+        // Una zona del widget (coordenadas de la ventana) pasada a coordenadas de pantalla
+        static RECT APantalla(IntPtr hwnd, RECT z)
+        {
+            W.GetWindowRect(hwnd, out RECT w);
+            return R(w.Left + z.Left, w.Top + z.Top, w.Left + z.Right, w.Top + z.Bottom);
+        }
+
+        static bool AreaTrabajo(IntPtr hwnd, out RECT area)
+        {
+            area = new RECT();
+            var mi = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
+            if (!W.GetMonitorInfoW(W.MonitorFromWindow(hwnd, 2), ref mi)) return false;
+            area = mi.rcWork;
+            return true;
+        }
+
+        // Pone o quita WS_EX_TRANSPARENT: con él, los clics atraviesan el widget como si no existiera
+        static void AplicarAtravesar(IntPtr hwnd)
+        {
+            long ex = W.GetWindowLongPtrW(hwnd, -20).ToInt64();    // GWL_EXSTYLE
+            ex = _atravesar ? (ex | WS_EX_TRANSPARENT) : (ex & ~(long)WS_EX_TRANSPARENT);
+            W.SetWindowLongPtrW(hwnd, -20, (IntPtr)ex);
+        }
+
+        static bool CercaDelBordeSuperior(IntPtr hwnd)
+        {
+            if (!AreaTrabajo(hwnd, out RECT a)) return false;
+            W.GetWindowRect(hwnd, out RECT r);
+            return r.Top <= a.Top + Cfg.OCULTAR_DISTANCIA_BORDE;
+        }
+
+        // Al soltar el widget cerca del borde superior, se pega al borde
+        static void AjustarAlBorde(IntPtr hwnd)
+        {
+            if (!AreaTrabajo(hwnd, out RECT a)) return;
+            W.GetWindowRect(hwnd, out RECT r);
+            if (r.Top <= a.Top + Cfg.OCULTAR_DISTANCIA_BORDE && r.Top != a.Top)
+                N.SetWindowPos(hwnd, IntPtr.Zero, r.Left, a.Top, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+        }
+
+        // Pliega el widget: la ventana se hace pequeña y queda solo la flecha en el borde superior
+        static void Ocultar(IntPtr hwnd)
+        {
+            if (_oculto || _bloqueado) return;
+            if (!AreaTrabajo(hwnd, out RECT a)) return;
+            W.GetWindowRect(hwnd, out RECT r);
+            _xReal = r.Left;
+            _yReal = r.Top;
+
+            int fw = Cfg.FLECHA_ANCHO, fh = Cfg.FLECHA_ALTO;
+            int x = r.Left + _ancho / 2 - fw / 2;              // la flecha queda centrada sobre el widget
+            if (x + fw > a.Right) x = a.Right - fw;
+            if (x < a.Left) x = a.Left;
+
+            _oculto = true;
+            S.Activo = 0;                                      // oculto = hibernando
+            N.SetWindowPos(hwnd, IntPtr.Zero, x, a.Top, fw, fh, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+            N.SetWindowRgn(hwnd, N.CreateRoundRectRgn(0, -fh, fw + 1, fh + 1, 14, 14), true);   // solo se redondean las esquinas de abajo
+            W.InvalidateRect(hwnd, IntPtr.Zero, false);
+        }
+
+        // Despliega el widget en su posición real y reanuda las mediciones
+        static void Revelar(IntPtr hwnd)
+        {
+            if (!_oculto) return;
+            _oculto = false;
+            _fueraDesde = 0;
+            N.SetWindowPos(hwnd, IntPtr.Zero, _xReal, _yReal, _ancho, Cfg.ALTO, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+            AplicarTamano(hwnd);                               // recalcula ancho, región y guarda la posición
+            Locales.ReiniciarCpu();
+            Locales.Actualizar();
+            S.Activo = 1;
+            W.InvalidateRect(hwnd, IntPtr.Zero, false);
+        }
+
+        static void AlternarCandado(IntPtr hwnd)
+        {
+            _bloqueado = !_bloqueado;
+            Ini.GuardarInt("Candado", _bloqueado ? 1 : 0);
+            if (_bloqueado && _hAjustes != IntPtr.Zero) W.DestroyWindow(_hAjustes);
+            _fueraDesde = 0;
+            W.InvalidateRect(hwnd, IntPtr.Zero, false);
+        }
+
+        // Temporizador rápido: con candado cerrado decide si los clics atraviesan o no;
+        // con candado abierto oculta/muestra el widget según el ratón.
+        static void TickRaton(IntPtr hwnd)
+        {
+            W.GetCursorPos(out POINT c);
+
+            if (_bloqueado)
+            {
+                // Solo el candado recibe clics; el resto del widget los deja pasar
+                bool sobreCandado = En(APantalla(hwnd, _zonaCandado), c.X, c.Y);
+                if (sobreCandado == _atravesar)
+                {
+                    _atravesar = !sobreCandado;
+                    AplicarAtravesar(hwnd);
+                }
+                return;
+            }
+
+            if (_atravesar) { _atravesar = false; AplicarAtravesar(hwnd); }   // candado abierto: la ventana vuelve a recibir clics
+
+            if (_oculto)
+            {
+                // Acercar el ratón a la flecha despliega el widget
+                W.GetWindowRect(hwnd, out RECT f);
+                if (En(Inflar(f, Cfg.FLECHA_ZONA_EXTRA), c.X, c.Y)) Revelar(hwnd);
+                return;
+            }
+
+            // Visible y desbloqueado: si está pegado arriba y el ratón se aleja, se oculta
+            if (_moviendo || _optimizando || _hAjustes != IntPtr.Zero || !CercaDelBordeSuperior(hwnd))
+            {
+                _fueraDesde = 0;
+                return;
+            }
+            W.GetWindowRect(hwnd, out RECT w);
+            if (En(Inflar(w, 6), c.X, c.Y)) _fueraDesde = 0;
+            else if (_fueraDesde == 0) _fueraDesde = Environment.TickCount64;
+            else if (Environment.TickCount64 - _fueraDesde >= Cfg.OCULTAR_RETARDO_MS)
+            {
+                _fueraDesde = 0;
+                Ocultar(hwnd);
+            }
         }
 
         // ¿Se ve el widget o lo tapa otra ventana? (para hibernar)
@@ -623,7 +792,7 @@ namespace ClearSys_widget
                                                (int)Math.Floor(cy + rad[k] * Math.Sin(ang[k]) + 0.5));
             }
 
-            IntPtr bGear = W.CreateSolidBrush(Cfg.COLOR_ENGRANAJE);
+            IntPtr bGear = W.CreateSolidBrush(_bloqueado ? Cfg.COLOR_TEXTO_APAGADO : Cfg.COLOR_ENGRANAJE);   // apagado con el candado cerrado
             IntPtr bHueco = W.CreateSolidBrush(Cfg.COLOR_FONDO);
             IntPtr sinBorde = W.GetStockObject(8);
             IntPtr viejoB = W.SelectObject(hdc, bGear);
@@ -638,6 +807,89 @@ namespace ClearSys_widget
             W.SelectObject(hdc, viejoP);
             W.DeleteObject(bGear);
             W.DeleteObject(bHueco);
+        }
+
+        static POINT Pt(double x, double y) { return new POINT((int)Math.Floor(x + 0.5), (int)Math.Floor(y + 0.5)); }
+
+        // Candado: dos formas (abierto = gris, cerrado = ámbar). Posición/tamaño: Cfg.CANDADO_TAM
+        // Se dibuja como figura rellena y simétrica (argolla + cuerpo) para que no se deforme en tamaños pequeños.
+        static void DibujarCandado(IntPtr hdc)
+        {
+            RECT z = _zonaCandado;
+            int s = z.Right - z.Left;
+            int color = _bloqueado ? Cfg.COLOR_CANDADO_CERRADO : Cfg.COLOR_CANDADO_ABIERTO;
+
+            int cx = z.Left + s / 2;                                // columna central (todo se simetriza sobre ella)
+            int medioCuerpo = (int)(s * 0.44);                      // medio ancho del cuerpo
+            int cuerpoTop = z.Top + (int)Math.Round(s * 0.48);
+            int cuerpoBajo = z.Top + s - 1;
+
+            // Argolla: medio anillo grueso + dos patas, como un solo polígono
+            int ro = (int)(s * 0.26);                               // radio exterior
+            int grosor = Math.Max(2, (int)(s * 0.12));
+            double Ro = ro + 0.5, Ri = Ro - grosor, xc = cx + 0.5;
+            double yArco = (_bloqueado ? z.Top + 1 : z.Top) + Ro;   // abierto: la argolla sube un poco
+            int pataIzq = cuerpoTop + 1;
+            int pataDer = _bloqueado ? cuerpoTop + 1 : cuerpoTop - 3;   // abierto: la pata derecha queda en el aire
+
+            const int PASOS = 12;
+            var pts = new POINT[2 * (PASOS + 1) + 6];
+            int n = 0;
+            pts[n++] = Pt(xc - Ro, pataIzq);
+            for (int k = 0; k <= PASOS; k++)
+            {
+                double a = Math.PI * (1.0 - (double)k / PASOS);
+                pts[n++] = Pt(xc + Ro * Math.Cos(a), yArco - Ro * Math.Sin(a));
+            }
+            pts[n++] = Pt(xc + Ro, pataDer);
+            pts[n++] = Pt(xc + Ri, pataDer);
+            pts[n++] = Pt(xc + Ri, yArco);
+            for (int k = 0; k <= PASOS; k++)
+            {
+                double a = Math.PI * ((double)k / PASOS);
+                pts[n++] = Pt(xc + Ri * Math.Cos(a), yArco - Ri * Math.Sin(a));
+            }
+            pts[n++] = Pt(xc - Ri, yArco);
+            pts[n++] = Pt(xc - Ri, pataIzq);
+
+            IntPtr bCuerpo = W.CreateSolidBrush(color);
+            IntPtr bOjo = W.CreateSolidBrush(Cfg.COLOR_FONDO);
+            IntPtr sinBorde = W.GetStockObject(8);                  // NULL_PEN
+            IntPtr viejoB = W.SelectObject(hdc, bCuerpo);
+            IntPtr viejoP = W.SelectObject(hdc, sinBorde);
+
+            W.Polygon(hdc, pts, n);                                 // argolla
+            W.RoundRect(hdc, cx - medioCuerpo, cuerpoTop, cx + medioCuerpo + 1, cuerpoBajo + 1, 4, 4);   // cuerpo
+
+            int oy = cuerpoTop + (cuerpoBajo - cuerpoTop) / 2;      // ranura de la cerradura
+            RECT ranura = R(cx, oy - 1, cx + 1, oy + 3);
+            W.FillRect(hdc, ref ranura, bOjo);
+
+            W.SelectObject(hdc, viejoB);
+            W.SelectObject(hdc, viejoP);
+            W.DeleteObject(bCuerpo);
+            W.DeleteObject(bOjo);
+        }
+
+        // Flecha que queda visible cuando el widget está oculto arriba
+        static void DibujarFlecha(IntPtr hdc)
+        {
+            int w = Cfg.FLECHA_ANCHO, h = Cfg.FLECHA_ALTO;
+            RECT r = R(0, 0, w, h);
+            IntPtr fondo = W.CreateSolidBrush(Cfg.COLOR_FONDO);
+            W.FillRect(hdc, ref r, fondo);
+            W.DeleteObject(fondo);
+
+            IntPtr brocha = W.CreateSolidBrush(Cfg.COLOR_TEXTO);
+            IntPtr sinBorde = W.GetStockObject(8);
+            IntPtr viejoB = W.SelectObject(hdc, brocha);
+            IntPtr viejoP = W.SelectObject(hdc, sinBorde);
+            int cx = w / 2, cy = h / 2;
+            var triangulo = new[] { new POINT(cx - 6, cy - 3), new POINT(cx + 6, cy - 3), new POINT(cx, cy + 4) };
+            W.Polygon(hdc, triangulo, 3);
+            W.SelectObject(hdc, viejoB);
+            W.SelectObject(hdc, viejoP);
+            W.DeleteObject(brocha);
         }
 
         static string FormatearItem(int i, out int color)
@@ -655,6 +907,8 @@ namespace ClearSys_widget
 
         static void Dibujar(IntPtr hdcPantalla)
         {
+            if (_oculto) { DibujarFlecha(hdcPantalla); return; }
+
             const uint DT_VCENTER = 4, DT_SINGLELINE = 0x20, DT_END_ELLIPSIS = 0x8000;
             const uint fmt = DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
 
@@ -670,12 +924,13 @@ namespace ClearSys_widget
 
             DibujarIcono(hdc, _optimizando);
             DibujarEngranaje(hdc);
+            DibujarCandado(hdc);
 
             W.SetBkMode(hdc, 1);
             W.SelectObject(hdc, _fuente);
             W.SetTextColor(hdc, Cfg.COLOR_TEXTO);
             int y0 = Cfg.TEXTO_AJUSTE_Y, y1 = Cfg.ALTO + Cfg.TEXTO_AJUSTE_Y;   // subir/bajar el texto: Cfg.TEXTO_AJUSTE_Y
-            int xFin = _zonaEngranaje.Left - 8;
+            int xFin = _zonaCandado.Left - 8;
 
             if (_optimizando)
             {
@@ -711,7 +966,7 @@ namespace ClearSys_widget
         static void MostrarMenu(IntPtr hwnd)
         {
             IntPtr menu = W.CreatePopupMenu();
-            W.AppendMenuW(menu, 0, (UIntPtr)ID_MENU_AJUSTES, "Ajustes");
+            if (!_bloqueado) W.AppendMenuW(menu, 0, (UIntPtr)ID_MENU_AJUSTES, "Ajustes");   // con candado cerrado no se configura
             W.AppendMenuW(menu, 0, (UIntPtr)ID_MENU_SALIR, "Salir");
             W.GetCursorPos(out POINT p);
             N.SetForegroundWindow(hwnd);
@@ -739,6 +994,7 @@ namespace ClearSys_widget
                     Locales.Actualizar();
                     W.SetTimer(hwnd, (UIntPtr)ID_TIMER, (uint)Cfg.INTERVALO_DATOS_MS, IntPtr.Zero);
                     Gpu.Iniciar();     // hilo que mide uso y temperatura de la GPU
+                    W.SetTimer(hwnd, (UIntPtr)ID_TIMER_RATON, (uint)Cfg.INTERVALO_RATON_MS, IntPtr.Zero);
                     return IntPtr.Zero;
 
                 case WM_TRAY:
@@ -752,6 +1008,9 @@ namespace ClearSys_widget
 
                 case WM_TIMER:
                     {
+                        if ((int)wp.ToInt64() == ID_TIMER_RATON) { TickRaton(hwnd); return IntPtr.Zero; }
+                        if (_oculto) { S.Activo = 0; return IntPtr.Zero; }   // oculto = hibernando
+
                         // Comprobar si el mensaje temporal ha expirado.
                         bool cambioTamano = false;
 
@@ -813,7 +1072,7 @@ namespace ClearSys_widget
 
 
                 case WM_TECLA_WIN:
-                    if (!S.Encima)
+                    if (!S.Encima && !_oculto)
                     {
                         _despiertoHasta = Environment.TickCount64 + (long)Cfg.TECLA_WIN_SEGUNDOS * 1000;
                         if (!_sobreElevado)
@@ -844,9 +1103,14 @@ namespace ClearSys_widget
 
                 case WM_NCHITTEST:
                     {
-                        // Icono y engranaje son "clic"; el resto del widget sirve para arrastrar
+                        // Oculto: toda la flecha es "clic".
+                        // Candado: siempre es "clic". Con candado cerrado el resto del widget no existe para el ratón.
+                        // Candado abierto: icono y engranaje son "clic"; el resto sirve para arrastrar.
+                        if (_oculto) return (IntPtr)HTCLIENT;
                         var p = new POINT((short)LO(lp), (short)HI(lp));
                         W.ScreenToClient(hwnd, ref p);
+                        if (En(_zonaCandado, p.X, p.Y)) return (IntPtr)HTCLIENT;
+                        if (_bloqueado) return (IntPtr)HTTRANSPARENT;
                         if (En(R(Cfg.ICONO_X, (Cfg.ALTO - Cfg.ICONO_TAM) / 2, Cfg.ICONO_X + Cfg.ICONO_TAM, (Cfg.ALTO - Cfg.ICONO_TAM) / 2 + Cfg.ICONO_TAM), p.X, p.Y)
                             || En(_zonaEngranaje, p.X, p.Y))
                             return (IntPtr)HTCLIENT;
@@ -870,17 +1134,26 @@ namespace ClearSys_widget
                     {
                         int x = (short)LO(lp), y = (short)HI(lp);
                         int top = (Cfg.ALTO - Cfg.ICONO_TAM) / 2;
-                        if (En(R(Cfg.ICONO_X, top, Cfg.ICONO_X + Cfg.ICONO_TAM, top + Cfg.ICONO_TAM), x, y)) IniciarOptimizacion(hwnd);
+                        if (_oculto) Revelar(hwnd);
+                        else if (En(_zonaCandado, x, y)) AlternarCandado(hwnd);
+                        else if (_bloqueado) { /* candado cerrado: lo demás no responde */ }
+                        else if (En(R(Cfg.ICONO_X, top, Cfg.ICONO_X + Cfg.ICONO_TAM, top + Cfg.ICONO_TAM), x, y)) IniciarOptimizacion(hwnd);
                         else if (En(_zonaEngranaje, x, y)) AlternarAjustes(hwnd);
                         return IntPtr.Zero;
                     }
 
                 case WM_RBUTTONUP:
                 case WM_NCRBUTTONUP:
-                    MostrarMenu(hwnd);
+                    if (!_bloqueado && !_oculto) MostrarMenu(hwnd);
+                    return IntPtr.Zero;
+
+                case WM_ENTERSIZEMOVE:
+                    _moviendo = true;
                     return IntPtr.Zero;
 
                 case WM_EXITSIZEMOVE:
+                    _moviendo = false;
+                    if (!_bloqueado) AjustarAlBorde(hwnd);     // cerca del borde superior: se pega y luego se ocultará solo
                     GuardarPosicion();
                     return IntPtr.Zero;
 
@@ -932,6 +1205,7 @@ namespace ClearSys_widget
                     QuitarTray(hwnd);
                     S.Salir = 1;
                     W.KillTimer(hwnd, (UIntPtr)ID_TIMER);
+                    W.KillTimer(hwnd, (UIntPtr)ID_TIMER_RATON);
                     if (_hook != IntPtr.Zero) { N.UnhookWindowsHookEx(_hook); _hook = IntPtr.Zero; }
                     if (_hAjustes != IntPtr.Zero) W.DestroyWindow(_hAjustes);
                     if (_fuente != IntPtr.Zero) W.DeleteObject(_fuente);
@@ -1246,7 +1520,9 @@ namespace ClearSys_widget
 
         static void AlternarAjustes(IntPtr dueno)
         {
+            if (_bloqueado) return;                                    // con candado cerrado no se puede configurar
             if (_hAjustes != IntPtr.Zero) { W.DestroyWindow(_hAjustes); return; }
+            if (_oculto) Revelar(dueno);                               // si estaba plegado, primero se muestra
             if (Environment.TickCount64 - _cerradoEn < 250) return;   // se acaba de cerrar por perder el foco: no reabrir
             CrearAjustes(dueno);
         }
@@ -1259,6 +1535,7 @@ namespace ClearSys_widget
             S.Init();
             Ini.PrepararRuta();
             Ini.CargarAjustes();
+            _bloqueado = Ini.LeerInt("Candado", 0) != 0;     // el candado se recuerda entre sesiones
 
             // Fuentes (altura negativa = altura de carácter en píxeles)
             _fuente = W.CreateFontW(Cfg.FUENTE_TAM, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");           // widget

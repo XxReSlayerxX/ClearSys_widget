@@ -27,12 +27,12 @@ namespace ClearSys_widget
 
     static class It
     {
-        public const int CPU = 0, CPUTEMP = 1, GPU = 2, GPUTEMP = 3, RAM = 4, N = 5;
-        public static readonly string[] NombreCasilla = { "CPU (uso %)", "CPU (\u00B0C)", "GPU (uso %)", "GPU (\u00B0C)", "RAM (uso %)" };
-        public static readonly string[] Etiqueta = { "CPU", "CPU", "GPU", "GPU", "RAM" };
-        public static readonly string[] Plantilla = { "CPU 100%", "CPU 100\u00B0C", "GPU 100%", "GPU 100\u00B0C", "RAM 100%" };
-        public static readonly string[] ClaveIni = { "MostrarCPU", "MostrarCPUTemp", "MostrarGPU", "MostrarGPUTemp", "MostrarRAM" };
-        public static readonly bool[] MostrarInicial = { true, false, false, false, true };
+        public const int CPU = 0, CPUTEMP = 1, GPU = 2, GPUTEMP = 3, RAM = 4, FPS = 5, N = 6;
+        public static readonly string[] NombreCasilla = { "CPU (uso %)", "CPU (\u00B0C)", "GPU (uso %)", "GPU (\u00B0C)", "RAM (uso %)", "FPS" };
+        public static readonly string[] Etiqueta = { "CPU", "CPU", "GPU", "GPU", "RAM", "FPS" };
+        public static readonly string[] Plantilla = { "CPU 100%", "CPU 100\u00B0C", "GPU 100%", "GPU 100\u00B0C", "RAM 100%", "FPS 999" };
+        public static readonly string[] ClaveIni = { "MostrarCPU", "MostrarCPUTemp", "MostrarGPU", "MostrarGPUTemp", "MostrarRAM", "MostrarFPS" };
+        public static readonly bool[] MostrarInicial = { true, false, false, false, true, false };
     }
 
     static class Est

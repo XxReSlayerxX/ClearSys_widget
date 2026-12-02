@@ -902,6 +902,7 @@ namespace ClearSys_widget
                 if (v >= Cfg.UMBRAL_TEMP_ALTA) color = Cfg.COLOR_TEMP_ALTA;   // rojo si pasa el umbral
                 return It.Etiqueta[i] + " " + v + "\u00B0C";
             }
+            if (i == It.FPS) return v < 0 ? "FPS --" : "FPS " + v;
             return v < 0 ? It.Etiqueta[i] + " --%" : It.Etiqueta[i] + " " + v + "%";
         }
 
@@ -995,6 +996,7 @@ namespace ClearSys_widget
                     W.SetTimer(hwnd, (UIntPtr)ID_TIMER, (uint)Cfg.INTERVALO_DATOS_MS, IntPtr.Zero);
                     Gpu.Iniciar();     // hilo que mide uso y temperatura de la GPU
                     CpuTemp.Iniciar();     // hilo que mide la temperatura de la CPU (PawnIO)
+                    Fps.Iniciar();     // hilo que mide los FPS (ETW)
                     W.SetTimer(hwnd, (UIntPtr)ID_TIMER_RATON, (uint)Cfg.INTERVALO_RATON_MS, IntPtr.Zero);
                     return IntPtr.Zero;
 

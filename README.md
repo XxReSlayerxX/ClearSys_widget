@@ -39,7 +39,7 @@ Two versions are available:
 
 | Version | Description | Download |
 |---|---|---|
-| Portable | No installation needed, just run it | [⬇ ClearSys_widget](https://github.com/TU_USUARIO/ClearSys_widget/releases/latest/download/ClearSys_widget.exe) |
+| Portable | No installation needed, just run it | [⬇ [⬇ ClearSys_widget](https://github.com/XxReSlayerxX/ClearSys_widget/releases/latest/download/ClearSys_widget.exe) |
 | Installer | Standard installation | [⬇ ClearSys_widget_install](https://github.com/TU_USUARIO/ClearSys_widget/releases/latest/download/ClearSys_widget_install.exe) |
 
 ## About

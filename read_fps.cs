@@ -1,11 +1,33 @@
-﻿// read_fps.cs - FPS del juego en primer plano, leyendo los eventos de Windows (ETW)
-// No usa RivaTuner ni programas externos. Requiere administrador y el paquete NuGet
-// "Microsoft.Diagnostics.Tracing.TraceEvent".
+﻿// =====================================================================
+//  read_fps.cs  -  FPS DEL JUEGO EN PRIMER PLANO (ETW, SIN RIVATUNER)
+// =====================================================================
+//  QUÉ HAY AQUÍ
+//    FpsCfg ... ajustes de esta función: nombre de la sesión ETW, eventos
+//               de DXGI que se cuentan, y la estabilidad de la lectura
+//               (VENTANA_MS, SUAVIZADO, SALTO_BRUSCO, SIN_DATOS_MS).
+//    Fps ...... Iniciar (arranca el hilo), Arrancar/Parar (sesión ETW),
+//               OnEvento (anota la hora de cada cuadro), Calcular (FPS de
+//               un proceso) y Run (bucle que elige el programa en primer
+//               plano, suaviza y escribe S.Valor[It.FPS]).
 //
-// Cómo funciona: cada vez que un juego llama a Present() (dibuja un cuadro), Windows
-// emite un evento del proveedor "Microsoft-Windows-DXGI". Se guarda la HORA de cada
-// cuadro (no cuándo llegó el evento: ETW los entrega en ráfagas) y los FPS se calculan
-// con los cuadros de los últimos instantes, suavizados.
+//  QUÉ HACE
+//    Cada vez que un juego dibuja un cuadro, Windows emite un evento del
+//    proveedor "Microsoft-Windows-DXGI". Se guarda la hora de cada cuadro y
+//    los FPS se calculan con los de los últimos instantes, suavizados.
+//    Solo mide el programa en primer plano (nunca el propio widget).
+//    Si no llegan cuadros durante SIN_DATOS_MS, se muestra "--".
+//    La sesión ETW solo está abierta mientras FPS esté activado en Ajustes
+//    y el widget no esté hibernando.
+//
+//  REQUISITOS
+//    - Ejecutar como administrador (ya lo pide app.manifest).
+//    - Paquete NuGet "Microsoft.Diagnostics.Tracing.TraceEvent" en el .csproj.
+//    - Fps.Iniciar() debe llamarse al crear la ventana, junto a Gpu.Iniciar().
+//
+//  DIAGNÓSTICO
+//    Si algo falla, queda un registro en
+//    %APPDATA%\ClearSys_widget\read_fps.log (máximo 40 líneas).
+// =====================================================================
 
 using System;
 using System.Collections.Generic;

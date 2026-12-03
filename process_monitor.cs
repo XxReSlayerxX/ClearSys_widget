@@ -1,4 +1,33 @@
-﻿// process_monitor.cs - medición de CPU, RAM y GPU (uso y temperatura)
+﻿// =====================================================================
+//  process_monitor.cs  -  MEDICIÓN DE CPU, RAM Y GPU
+// =====================================================================
+//  QUÉ HAY AQUÍ
+//    Locales ... uso de CPU (diferencia entre dos lecturas de GetSystemTimes)
+//                y de RAM (porcentaje en uso). Se actualiza desde el
+//                temporizador de la ventana, cada segundo.
+//                La CPU se estabiliza de dos formas: ignora lecturas
+//                demasiado seguidas (MIN_MEDICION_MS) y las suaviza con una
+//                media móvil (SUAVIZADO_CPU). Ambos ajustes están al inicio
+//                de la clase.
+//    Pdh ....... uso de GPU con el contador de Windows
+//                "GPU Engine(*)\Utilization Percentage". Sirve para NVIDIA,
+//                AMD e Intel; es el respaldo cuando NVML no está.
+//    Nvml ...... GPU NVIDIA con nvml.dll (viene con el driver):
+//                  - LeerUso:  uso de GPU (el mismo dato que Afterburner).
+//                  - LeerTemp: temperatura en °C.
+//                Con AMD o Intel no hay temperatura y se muestra "--".
+//    Gpu ....... hilo propio que mide uso y temperatura de la GPU sin frenar
+//                la ventana. Solo mide lo que está activado en Ajustes y se
+//                pausa cuando el widget hiberna (S.Activo = 0).
+//
+//  QUÉ HACE
+//    Escribe los resultados en S.Valor[...]; el widget solo los lee.
+//    Un valor -1 significa "no disponible" y se dibuja como "--".
+//
+//  NO ESTÁ AQUÍ
+//    Lectura de FPS: está en read_fps.cs.
+//    Lectura de Temperatura de CPU: cpu_temp.cs.
+// =====================================================================
 
 using System;
 using System.Collections.Generic;

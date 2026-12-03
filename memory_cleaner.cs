@@ -1,4 +1,24 @@
-﻿// Optimizar.cs - limpiador de temporales y liberación de RAM
+﻿// =====================================================================
+//  memory_cleaner.cs  -  LIMPIEZA DE TEMPORALES Y LIBERACIÓN DE RAM
+// =====================================================================
+//  QUÉ HAY AQUÍ
+//    Optimizar.BorrarContenido ... borra el contenido de una carpeta, sin
+//                                  seguir enlaces y sin fallar por archivos en uso.
+//    Optimizar.LiberarRam ........ vacía el conjunto de trabajo de cada
+//                                  proceso (EmptyWorkingSet).
+//    Optimizar.Ejecutar .......... hace ambas cosas y devuelve cuánta basura
+//                                  se borró y cuánta RAM quedó libre.
+//
+//  QUÉ HACE
+//    Limpia %TEMP% y C:\Windows\Temp, y libera memoria de los procesos.
+//    Mide la RAM disponible antes y después para informar el resultado.
+//    Se ejecuta en un hilo aparte, lanzado desde IniciarOptimizacion
+//    (widget_ui.cs), y el texto del resultado lo arma widget_events.cs.
+//
+//  NOTA
+//    Con permisos de administrador (app.manifest) libera más procesos.
+//    Vaciar la RAM en uso puede hacer que Windows la recargue después.
+// =====================================================================
 
 using System;
 using System.Collections.Generic;

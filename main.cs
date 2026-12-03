@@ -1,4 +1,35 @@
-﻿// Program.cs - arranque, configuración, estado global, ajustes guardados y API nativa
+﻿// =====================================================================
+//  main.cs  -  ARRANQUE, DATOS, ESTADO, AJUSTES GUARDADOS Y API NATIVA
+// =====================================================================
+//  QUÉ HAY AQUÍ
+//    Programa.Main ... punto de entrada; solo llama a Ventana.Ejecutar().
+//    It .............. lista de los 6 datos que puede mostrar el widget:
+//                      CPU, CPU °C, GPU, GPU °C, RAM y FPS. Para cada uno
+//                      define su nombre en Ajustes, la etiqueta, un texto de
+//                      medida (para calcular el ancho), su clave en
+//                      config.ini y si aparece por defecto (solo CPU y RAM).
+//    Est ............. códigos de estado de un dato (cargando, ok, no
+//                      disponible, sin administrador...).
+//    S ............... estado global compartido: qué datos se muestran, sus
+//                      valores (-1 = no disponible), transparencia, "siempre
+//                      encima", si está hibernando (Activo) y si el programa
+//                      está cerrando (Salir). También EsAdministrador().
+//    Ini ............. guarda y carga config.ini en
+//                      %APPDATA%\ClearSys_widget.
+//    N ............... funciones nativas de kernel32, user32, pdh y psapi
+//                      (CPU, memoria, contadores, ventana en primer plano,
+//                      posición de ventanas).
+//
+//  QUÉ HACE
+//    Es el punto de unión: los demás archivos leen y escriben S, usan Ini
+//    para recordar ajustes y N para hablar con Windows.
+//
+//  PARA AGREGAR UN DATO NUEVO
+//    1) Añadirlo en It (y subir N).  2) Medirlo en su propio archivo y
+//    escribir el resultado en S.Valor[It.X] (ejemplo: read_fps.cs).
+//    3) Si necesita un formato especial (°C, sin %), ajustar FormatearItem
+//    en widget_draw.cs.
+// =====================================================================
 
 using System;
 using System.Collections.Generic;

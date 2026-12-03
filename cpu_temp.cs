@@ -1,5 +1,37 @@
-// cpu_temp_lhm.cs - temperatura de CPU con LibreHardwareMonitorLib (usa PawnIO por dentro)
-// Reemplaza a cpu_temp.cs: usa SOLO uno de los dos (ambos definen la clase CpuTemp).
+// =====================================================================
+//  cpu_temp.cs  -  TEMPERATURA DE CPU (LibreHardwareMonitorLib + PawnIO)
+// =====================================================================
+//  QUÉ HAY AQUÍ
+//    CpuTemp ... Iniciar (arranca el hilo), Run (bucle que abre y cierra
+//                el sensor según Ajustes) y Leer (elige el sensor de CPU).
+//
+//  QUÉ HACE
+//    Lee la temperatura de la CPU con LibreHardwareMonitorLib, que por
+//    dentro usa el driver PawnIO para leer los registros del procesador.
+//    Escribe el resultado en S.Valor[It.CPUTEMP] (-1 = no disponible).
+//    Elige el sensor por orden de preferencia: CPU Package, Core (Tctl/Tdie)...
+//    hasta CPU Total. Si no hay ninguno de esos, usa el mayor valor válido
+//    (entre 0 y 150 °C) y descarta los sensores "Distance to TjMax".
+//    Solo abre el hardware mientras "CPU (°C)" esté activado en Ajustes y
+//    lo cierra al desactivarlo, para liberar el driver. Si el widget
+//    hiberna (S.Activo = 0), pausa las lecturas.
+//
+//  REQUISITOS
+//    - Ejecutar como administrador (app.manifest).
+//    - Paquete NuGet "LibreHardwareMonitorLib" en el .csproj.
+//    - PawnIO instalado en el equipo (lo pondrá el instalador).
+//    - CpuTemp.Iniciar() debe llamarse al crear la ventana, junto a
+//      Gpu.Iniciar() y Fps.Iniciar().
+//
+//  IMPORTANTE
+//    Solo puede haber una versión de CpuTemp en el proyecto. Si vuelves a
+//    la versión con acceso directo a PawnIO, esa también define CpuTemp,
+//    y las dos juntas no compilan.
+//
+//  DIAGNÓSTICO
+//    %APPDATA%\ClearSys_widget\cpu_temp.log (máximo 60 líneas): anota cada
+//    sensor leído, si hay administrador y cuántas CPU detectó.
+// =====================================================================
 
 using System;
 using System.IO;

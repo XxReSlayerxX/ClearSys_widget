@@ -1,5 +1,5 @@
 ﻿// =====================================================================
-//  process_monitor.cs  -  MEDICIÓN DE CPU, RAM Y GPU
+//  process_monitor.cs  -  MEDICIÓN DE CPU, RAM, GPU Y TEMPERATURA DE CPU
 // =====================================================================
 //  QUÉ HAY AQUÍ
 //    Locales ... uso de CPU (diferencia entre dos lecturas de GetSystemTimes)
@@ -19,14 +19,22 @@
 //    Gpu ....... hilo propio que mide uso y temperatura de la GPU sin frenar
 //                la ventana. Solo mide lo que está activado en Ajustes y se
 //                pausa cuando el widget hiberna (S.Activo = 0).
+//    CpuTemp ... hilo propio que lee la temperatura de la CPU con
+//                LibreHardwareMonitorLib y la guarda en S.Valor[It.CPUTEMP]
+//                (-1 = no disponible). Solo abre el hardware mientras
+//                "CPU (°C)" esté activado en Ajustes.
 //
 //  QUÉ HACE
 //    Escribe los resultados en S.Valor[...]; el widget solo los lee.
 //    Un valor -1 significa "no disponible" y se dibuja como "--".
 //
+//  REQUISITOS (CpuTemp)
+//    - Ejecutar como administrador (app.manifest).
+//    - Paquete NuGet "LibreHardwareMonitorLib" en el .csproj.
+//    - CpuTemp.Iniciar() debe llamarse al crear la ventana.
+//
 //  NO ESTÁ AQUÍ
 //    Lectura de FPS: está en read_fps.cs.
-//    Lectura de Temperatura de CPU: cpu_temp.cs.
 // =====================================================================
 
 using System;
@@ -38,11 +46,12 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Threading;
+using LibreHardwareMonitor.Hardware;
 
 namespace ClearSys_widget
 {
     // #####################################################################
-    //  PROCESOS: MEDICIÓN (CPU, RAM y GPU)
+    //  PROCESOS: MEDICIÓN (CPU, RAM, GPU y TEMPERATURA DE CPU)
     // #####################################################################
 
     // =====================================================================
@@ -161,7 +170,7 @@ namespace ClearSys_widget
     }
 
     // =====================================================================
-    //  NVML (temperatura GPU NVIDIA)
+    //  NVML (uso y temperatura GPU NVIDIA)
     // =====================================================================
     static class Nvml
     {
@@ -297,6 +306,124 @@ namespace ClearSys_widget
 
                 Thread.Sleep(Cfg.INTERVALO_DATOS_MS);
             }
+        }
+    }
+
+    // =====================================================================
+    //  TEMPERATURA DE CPU (LibreHardwareMonitorLib)
+    //  Hilo propio. Solo abre el hardware mientras "CPU (°C)" esté activado.
+    // =====================================================================
+    static class CpuTemp
+    {
+        static bool _iniciado;
+
+        sealed class UpdateVisitor : IVisitor
+        {
+            public void VisitComputer(IComputer computer) => computer.Traverse(this);
+
+            public void VisitHardware(IHardware hardware)
+            {
+                hardware.Update();
+                foreach (IHardware sub in hardware.SubHardware)
+                    sub.Accept(this);
+            }
+
+            public void VisitSensor(ISensor sensor) { }
+            public void VisitParameter(IParameter parameter) { }
+        }
+
+        static readonly UpdateVisitor _visitor = new UpdateVisitor();
+
+        public static void Iniciar()
+        {
+            if (_iniciado) return;
+            _iniciado = true;
+            new Thread(Run) { IsBackground = true, Name = "CPUTEMP" }.Start();
+        }
+
+        static void Maxima(IEnumerable<ISensor> sensores, ref double max)
+        {
+            foreach (ISensor s in sensores)
+            {
+                if (s.SensorType != SensorType.Temperature || !s.Value.HasValue) continue;
+                if (s.Name.Contains("Distance", StringComparison.OrdinalIgnoreCase)) continue;
+                if (s.Value.Value > max) max = s.Value.Value;
+            }
+        }
+
+        static int Leer(Computer pc)
+        {
+            double max = -1;
+            pc.Accept(_visitor);
+
+            foreach (IHardware hw in pc.Hardware)
+            {
+                if (hw.HardwareType != HardwareType.Cpu) continue;
+
+                Maxima(hw.Sensors, ref max);
+
+                foreach (IHardware sub in hw.SubHardware)
+                {
+                    sub.Update();
+                    Maxima(sub.Sensors, ref max);
+                }
+            }
+
+            return max >= 0 ? (int)Math.Round(max) : -1;
+        }
+
+        static void CerrarSeguro(ref Computer pc)
+        {
+            if (pc == null) return;
+            try { pc.Close(); } catch { }
+            pc = null;
+        }
+
+        static void Run()
+        {
+            Computer pc = null;
+
+            while (S.Salir == 0)
+            {
+                try
+                {
+                    if (S.Activo == 0)
+                    {
+                        Thread.Sleep(500);
+                        continue;
+                    }
+
+                    if (S.Mostrar[It.CPUTEMP])
+                    {
+                        if (pc == null)
+                        {
+                            pc = new Computer { IsCpuEnabled = true };
+                            pc.Open();
+                            pc.Accept(_visitor);
+                        }
+
+                        int temp = Leer(pc);
+                        S.Valor[It.CPUTEMP] = temp;
+                        S.Estado[It.CPUTEMP] = temp >= 0 ? Est.OK : Est.NO_DISP;
+                    }
+                    else
+                    {
+                        CerrarSeguro(ref pc);
+                        S.Valor[It.CPUTEMP] = -1;
+                        S.Estado[It.CPUTEMP] = Est.NO_DISP;
+                    }
+                }
+                catch
+                {
+                    CerrarSeguro(ref pc);
+                    S.Estado[It.CPUTEMP] = Est.NO_DISP;
+                    S.Valor[It.CPUTEMP] = -1;
+                }
+
+                Thread.Sleep(Math.Max(200, Cfg.INTERVALO_DATOS_MS));
+            }
+
+            CerrarSeguro(ref pc);
         }
     }
 }

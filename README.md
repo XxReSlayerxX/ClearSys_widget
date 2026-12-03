@@ -39,9 +39,8 @@ Two versions are available:
 
 | Version | Description | Download |
 |---|---|---|
-| Portable | No installation needed, just run it | [⬇ [⬇ ClearSys_widget](https://github.com/XxReSlayerxX/ClearSys_widget/releases/latest/download/ClearSys_widget.exe) |
-| Installer | Standard installation | [⬇ ClearSys_widget_install](https://github.com/TU_USUARIO/ClearSys_widget/releases/latest/download/ClearSys_widget_install.exe) |
-
+| Portable | No installation needed, just run it | [⬇ ClearSys_widget](https://github.com/XxReSlayerxX/ClearSys_widget/releases/latest/download/ClearSys_widget.exe) |
+| Installer | Standard installation | [⬇ ClearSys_widget_install](https://github.com/XxReSlayerxX/ClearSys_widget/releases/latest/download/ClearSys_widget_install.exe) |
 ## About
 
 This project was born out of curiosity to build a program from scratch using 100% AI (Claude, free version). It is inspired by the IObit widget, and it is also my first time using GitHub and Git version control.

@@ -221,6 +221,9 @@ namespace ClearSys_widget
         [DllImport(U)] public static extern IntPtr SetWindowLongPtrW(IntPtr h, int index, IntPtr value);
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern bool Shell_NotifyIconW(uint msg, ref NOTIFYICONDATA d);
+        [DllImport("user32.dll")] public static extern bool ChangeWindowMessageFilterEx(IntPtr h, uint msg, uint accion, IntPtr info);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern uint ExtractIconExW(string archivo, int indice, IntPtr[] grande, IntPtr[] peq, uint cuantos);
+        [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
 
         [DllImport(G)] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
         [DllImport(G)] public static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
@@ -306,13 +309,16 @@ namespace ClearSys_widget
         static long _mensajeHasta;
 
         static IntPtr _hook = IntPtr.Zero;
-        static long _ultimoTopmost;
         static long _despiertoHasta;
         static bool _sobreElevado;
+        static long _ultimoTopmost;       // última vez que se reafirmó "siempre encima"
 
         // bandeja del sistema
         static uint _msgTaskbar;          // mensaje que Windows envía cuando el Explorador se reinicia
         static IntPtr _iconoTray;
+        static bool _trayOk;              // ¿se pudo poner el icono en la bandeja?
+        static int _reintentosTray;
+        static long _ultimoTray;
 
         // estado de la ventana de ajustes
         static bool _arrastrando;     // arrastrando la barra de transparencia
@@ -340,6 +346,20 @@ namespace ClearSys_widget
             Ini.GuardarInt("Y", r.Top);
         }
 
+        // Plan B: el icono que lleva incrustado el propio .exe (el de ApplicationIcon)
+        static IntPtr IconoDelExe(int tam)
+        {
+            string exe = Environment.ProcessPath ?? "";
+            if (exe.Length == 0) return IntPtr.Zero;
+            var g = new IntPtr[1]; var p = new IntPtr[1];
+            if (W.ExtractIconExW(exe, 0, g, p, 1) == 0) return IntPtr.Zero;
+            bool pequeno = tam <= 24;                       // 16x16 para la bandeja, 32x32 para el resto
+            IntPtr usar = pequeno ? p[0] : g[0];
+            IntPtr sobra = pequeno ? g[0] : p[0];
+            if (sobra != IntPtr.Zero) W.DestroyIcon(sobra);
+            return usar;
+        }
+
         // Carga icono.ico (junto al .exe) al tamaño pedido. Devuelve 0 si no existe.
         static IntPtr CargarIcono(int tam)
         {
@@ -359,7 +379,7 @@ namespace ClearSys_widget
                     h = W.LoadImageW(IntPtr.Zero, ruta, 1, 0, 0, 0x10 | 0x40 /*LR_DEFAULTSIZE*/);   // si el .ico no trae ese tamaño
                 if (h != IntPtr.Zero) return h;
             }
-            return IntPtr.Zero;
+            return IconoDelExe(tam);        // si no hay icono.ico suelto, se usa el del propio .exe
         }
 
         // ---------- icono en la bandeja del sistema (zona oculta "^") ----------
@@ -378,9 +398,9 @@ namespace ClearSys_widget
                 uFlags = 1 | 2 | 4,              // NIF_MESSAGE | NIF_ICON | NIF_TIP
                 uCallbackMessage = WM_TRAY,
                 hIcon = _iconoTray,
-                szTip = "ClearSys_widget"
+                szTip = "MiWidget"
             };
-            W.Shell_NotifyIconW(0, ref nid);     // NIM_ADD
+            _trayOk = W.Shell_NotifyIconW(0, ref nid);     // NIM_ADD (si falla se reintenta desde el temporizador del ratón)
         }
 
         static void QuitarTray(IntPtr hwnd)
@@ -619,6 +639,7 @@ namespace ClearSys_widget
 
             _oculto = true;
             S.Activo = 0;                                      // oculto = hibernando
+            W.KillTimer(hwnd, (UIntPtr)ID_TIMER);              // sin lecturas ni repintado mientras está oculto
             N.SetWindowPos(hwnd, IntPtr.Zero, x, a.Top, fw, fh, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
             N.SetWindowRgn(hwnd, N.CreateRoundRectRgn(0, -fh, fw + 1, fh + 1, 14, 14), true);   // solo se redondean las esquinas de abajo
             W.InvalidateRect(hwnd, IntPtr.Zero, false);
@@ -634,6 +655,7 @@ namespace ClearSys_widget
             AplicarTamano(hwnd);                               // recalcula ancho, región y guarda la posición
             Locales.ReiniciarCpu();
             Locales.Actualizar();
+            W.SetTimer(hwnd, (UIntPtr)ID_TIMER, (uint)Cfg.INTERVALO_DATOS_MS, IntPtr.Zero);   // se reanuda el temporizador de datos
             S.Activo = 1;
             W.InvalidateRect(hwnd, IntPtr.Zero, false);
         }
@@ -992,12 +1014,14 @@ namespace ClearSys_widget
             {
                 case WM_CREATE:
                     _msgTaskbar = W.RegisterWindowMessageW("TaskbarCreated");
+                    W.ChangeWindowMessageFilterEx(hwnd, _msgTaskbar, 1, IntPtr.Zero);   // permite TaskbarCreated aunque seamos administrador
+                    W.ChangeWindowMessageFilterEx(hwnd, WM_TRAY, 1, IntPtr.Zero);       // y los clics del icono de la bandeja
                     AgregarTray(hwnd);
                     Locales.Actualizar();
                     W.SetTimer(hwnd, (UIntPtr)ID_TIMER, (uint)Cfg.INTERVALO_DATOS_MS, IntPtr.Zero);
                     Gpu.Iniciar();     // hilo que mide uso y temperatura de la GPU
-                    CpuTemp.Iniciar();     // hilo que mide la temperatura de la CPU (PawnIO)
-                    Fps.Iniciar();     // hilo que mide los FPS (ETW)
+                    CpuTemp.Iniciar();  // hilo que mide la temperatura de la CPU
+                    Fps.Iniciar();      // hilo que mide los FPS (ETW)
                     W.SetTimer(hwnd, (UIntPtr)ID_TIMER_RATON, (uint)Cfg.INTERVALO_RATON_MS, IntPtr.Zero);
                     return IntPtr.Zero;
 
@@ -1015,10 +1039,20 @@ namespace ClearSys_widget
                         if ((int)wp.ToInt64() == ID_TIMER_RATON)
                         {
                             TickRaton(hwnd);
+
+                            // Siempre encima: otras ventanas "encima" pueden tapar al widget; se reafirma cada 0,5 s
                             if (S.Encima && !_moviendo && Environment.TickCount64 - _ultimoTopmost > 500)
                             {
                                 _ultimoTopmost = Environment.TickCount64;
                                 N.SetWindowPos(hwnd, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
+                            }
+
+                            // Si el icono de la bandeja no se pudo poner, se reintenta cada segundo (máx. 30 veces)
+                            if (!_trayOk && _reintentosTray < 30 && Environment.TickCount64 - _ultimoTray > 1000)
+                            {
+                                _ultimoTray = Environment.TickCount64;
+                                _reintentosTray++;
+                                AgregarTray(hwnd);
                             }
                             return IntPtr.Zero;
                         }
@@ -1182,7 +1216,7 @@ namespace ClearSys_widget
                     N.SetWindowPos(hwnd, S.Encima ? N.HWND_TOPMOST : N.HWND_NOTOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
                     ActualizarHook();
                     Locales.ReiniciarCpu();
-                    S.Activo = 1;
+                    S.Activo = _oculto ? 0 : 1;
                     W.InvalidateRect(hwnd, IntPtr.Zero, false);
                     return IntPtr.Zero;
 
@@ -1521,7 +1555,7 @@ namespace ClearSys_widget
                 if (y < mi.rcWork.Top) y = mi.rcWork.Top;
             }
 
-            _hAjustes = W.CreateWindowExW(exEstilo, "ClearSys_widgetAjustes", "Ajustes", WS_POPUP, x, y, w, h, dueno, IntPtr.Zero, Inst, IntPtr.Zero);
+            _hAjustes = W.CreateWindowExW(exEstilo, "MiWidgetAjustes", "Ajustes", WS_POPUP, x, y, w, h, dueno, IntPtr.Zero, Inst, IntPtr.Zero);
             if (_hAjustes != IntPtr.Zero)
             {
                 // Esquinas redondeadas
@@ -1565,10 +1599,10 @@ namespace ClearSys_widget
             IntPtr iconoGrande = CargarIcono(W.GetSystemMetrics(11));    // SM_CXICON
             IntPtr iconoPeq = CargarIcono(W.GetSystemMetrics(49));       // SM_CXSMICON
 
-            var wc = new WNDCLASS { lpfnWndProc = _procWidget, hInstance = hInst, lpszClassName = "ClearSys_widgetClase", hCursor = flecha, hIcon = iconoGrande };
+            var wc = new WNDCLASS { lpfnWndProc = _procWidget, hInstance = hInst, lpszClassName = "MiWidgetClase", hCursor = flecha, hIcon = iconoGrande };
             W.RegisterClassW(ref wc);
 
-            var wa = new WNDCLASS { lpfnWndProc = _procAjustes, hInstance = hInst, lpszClassName = "ClearSys_widgetAjustes", hCursor = flecha };
+            var wa = new WNDCLASS { lpfnWndProc = _procAjustes, hInstance = hInst, lpszClassName = "MiWidgetAjustes", hCursor = flecha };
             W.RegisterClassW(ref wa);
 
             // Posición guardada (si sigue dentro de algún monitor) o esquina superior derecha
@@ -1584,7 +1618,7 @@ namespace ClearSys_widget
 
             // WS_EX_TOOLWINDOW = NO aparece en la barra de tareas normal (el acceso es el icono de la bandeja)
             uint exWidget = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | (S.Encima ? WS_EX_TOPMOST : 0);
-            _hwnd = W.CreateWindowExW(exWidget, "ClearSys_widgetClase", "ClearSys_widget", WS_POPUP, x, y, _ancho, Cfg.ALTO,
+            _hwnd = W.CreateWindowExW(exWidget, "MiWidgetClase", "MiWidget", WS_POPUP, x, y, _ancho, Cfg.ALTO,
                 IntPtr.Zero, IntPtr.Zero, hInst, IntPtr.Zero);
             if (_hwnd == IntPtr.Zero) return;
 

@@ -170,7 +170,7 @@ namespace ClearSys_widget
                 uFlags = 1 | 2 | 4,              // NIF_MESSAGE | NIF_ICON | NIF_TIP
                 uCallbackMessage = WM_TRAY,
                 hIcon = _iconoTray,
-                szTip = "MiWidget"
+                szTip = "ClearSys_widget"
             };
             _trayOk = W.Shell_NotifyIconW(0, ref nid);     // NIM_ADD (si falla se reintenta desde el temporizador del ratón)
         }

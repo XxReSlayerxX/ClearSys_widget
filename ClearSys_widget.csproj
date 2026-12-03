@@ -7,7 +7,7 @@
 		<Nullable>enable</Nullable>
 
 		<!-- Versión de la aplicación -->
-		<Version>1.1.1</Version>
+		<Version>1.0</Version>
 
 		<!-- Icono del ejecutable -->
 		<ApplicationIcon>icono.ico</ApplicationIcon>
@@ -40,5 +40,11 @@
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
 	</ItemGroup>
+
+	<Target Name="AutoPublishOnRelease" AfterTargets="Build" Condition="'$(Configuration)' == 'Release' and '$(IsPublishing)' != 'true'">
+		<MSBuild Projects="$(MSBuildProjectFullPath)"
+		         Targets="Publish"
+		         Properties="Configuration=Release;RuntimeIdentifier=win-x64;SelfContained=true;PublishSingleFile=true;IncludeNativeLibrariesForSelfExtract=true;IsPublishing=true" />
+	</Target>
 
 </Project>

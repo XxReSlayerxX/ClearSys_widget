@@ -39,7 +39,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
-using System.Threading;
+using System.Threading.Tasks;
 
 namespace ClearSys_widget
 {
@@ -52,8 +52,13 @@ namespace ClearSys_widget
         [STAThread]
         public static void Main()
         {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(5000);      // espera a que el widget ya esté visible
+                await Updater.RunAsync();
+            });
+
             Ventana.Ejecutar();
-            _ = Task.Run(() => Updater.RunAsync());
         }
     }
 

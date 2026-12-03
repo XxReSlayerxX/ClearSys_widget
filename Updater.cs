@@ -27,14 +27,9 @@ static class Updater
 
     record UpdateInfo(string Tag, string DownloadUrl, string PageUrl);
 
-    // ---------- Versiones ----------
+    // ---------- Carpeta de datos y registro ----------
 
-    static Version Normalize(Version v) =>
-        new Version(v.Major, Math.Max(v.Minor, 0), Math.Max(v.Build, 0));
-
-    // ---------- Versión omitida ----------
-
-    static string SkipFile
+    static string DataDir
     {
         get
         {
@@ -42,19 +37,40 @@ static class Updater
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "ClearSys_widget");
             Directory.CreateDirectory(dir);
-            return Path.Combine(dir, "skipped_version.txt");
+            return dir;
         }
     }
 
+    static void Log(string msg)
+    {
+        try
+        {
+            File.AppendAllText(Path.Combine(DataDir, "updater.log"),
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {msg}\n");
+        }
+        catch { }
+    }
+
+    // ---------- Versiones ----------
+
+    static Version Normalize(Version v) =>
+        new Version(v.Major, Math.Max(v.Minor, 0), Math.Max(v.Build, 0));
+
+    // ---------- Versión omitida ----------
+
     static string? GetSkippedVersion()
     {
-        try { return File.Exists(SkipFile) ? File.ReadAllText(SkipFile).Trim() : null; }
+        try
+        {
+            var f = Path.Combine(DataDir, "skipped_version.txt");
+            return File.Exists(f) ? File.ReadAllText(f).Trim() : null;
+        }
         catch { return null; }
     }
 
     static void SetSkippedVersion(string tag)
     {
-        try { File.WriteAllText(SkipFile, tag); }
+        try { File.WriteAllText(Path.Combine(DataDir, "skipped_version.txt"), tag); }
         catch { }
     }
 
@@ -64,6 +80,7 @@ static class Updater
     {
         try
         {
+            Log("Consultando GitHub...");
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             var json = await Http.GetStringAsync(
                 $"https://api.github.com/repos/{Repo}/releases/latest", cts.Token);
@@ -71,26 +88,45 @@ static class Updater
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             var tag = root.GetProperty("tag_name").GetString()!;
+            Log($"Tag en GitHub: {tag}");
 
-            if (!Version.TryParse(tag.TrimStart('v', 'V'), out var latest)) return null;
+            if (!Version.TryParse(tag.TrimStart('v', 'V'), out var latest))
+            {
+                Log("No pude leer la versión del tag");
+                return null;
+            }
 
             var current = Assembly.GetExecutingAssembly().GetName().Version!;
-            if (Normalize(latest) <= Normalize(current)) return null;
+            Log($"Versión actual: {current} | última: {latest}");
+
+            if (Normalize(latest) <= Normalize(current))
+            {
+                Log("No hay versión nueva");
+                return null;
+            }
 
             string? url = null;
             foreach (var a in root.GetProperty("assets").EnumerateArray())
             {
-                if (a.GetProperty("name").GetString() == InstallerName)
+                var name = a.GetProperty("name").GetString();
+                Log("Asset: " + name);
+                if (name == InstallerName)
                     url = a.GetProperty("browser_download_url").GetString();
             }
 
-            return url == null
-                ? null
-                : new UpdateInfo(tag, url, root.GetProperty("html_url").GetString()!);
+            if (url == null)
+            {
+                Log("No encontré el instalador en el release");
+                return null;
+            }
+
+            Log("Actualización encontrada: " + url);
+            return new UpdateInfo(tag, url, root.GetProperty("html_url").GetString()!);
         }
-        catch
+        catch (Exception ex)
         {
-            return null;   // sin internet o error: no molestar al usuario
+            Log("ERROR: " + ex);
+            return null;
         }
     }
 
@@ -102,20 +138,31 @@ static class Updater
 
     static async Task InstallAsync(UpdateInfo u)
     {
-        var path = Path.Combine(Path.GetTempPath(), InstallerName);
-
-        using (var s = await Http.GetStreamAsync(u.DownloadUrl))
-        using (var f = File.Create(path))
+        try
         {
-            await s.CopyToAsync(f);
+            var path = Path.Combine(Path.GetTempPath(), InstallerName);
+            Log("Descargando instalador...");
+
+            using (var s = await Http.GetStreamAsync(u.DownloadUrl))
+            using (var f = File.Create(path))
+            {
+                await s.CopyToAsync(f);
+            }
+
+            Log("Ejecutando instalador");
+            Process.Start(new ProcessStartInfo(path, "/SILENT /SUPPRESSMSGBOXES /CLOSEAPPLICATIONS")
+            {
+                UseShellExecute = true
+            });
+
+            Environment.Exit(0);
         }
-
-        Process.Start(new ProcessStartInfo(path, "/SILENT /SUPPRESSMSGBOXES /CLOSEAPPLICATIONS")
+        catch (Exception ex)
         {
-            UseShellExecute = true
-        });
-
-        Environment.Exit(0);
+            Log("ERROR al instalar: " + ex);
+            MessageBoxW(IntPtr.Zero, "No se pudo descargar la actualización.",
+                "ClearSys_widget", 0x10);
+        }
     }
 
     // ---------- Punto de entrada ----------
@@ -123,6 +170,7 @@ static class Updater
     // manual = true cuando el usuario pulsa "Buscar actualizaciones" en Ajustes
     public static async Task RunAsync(bool manual = false)
     {
+        Log("RunAsync iniciado");
         var u = await CheckAsync();
 
         if (u == null)
@@ -133,7 +181,11 @@ static class Updater
             return;
         }
 
-        if (!manual && GetSkippedVersion() == u.Tag) return;
+        if (!manual && GetSkippedVersion() == u.Tag)
+        {
+            Log("Versión omitida por el usuario: " + u.Tag);
+            return;
+        }
 
         int r = MessageBoxW(IntPtr.Zero,
             $"Hay una nueva versión disponible: {u.Tag}\n\n" +
@@ -142,6 +194,8 @@ static class Updater
             "Cancelar = Omitir esta versión",
             "ClearSys_widget",
             0x3 | 0x40 | 0x40000);   // Sí/No/Cancelar + icono + siempre visible
+
+        Log("Respuesta del usuario: " + r);
 
         if (r == 6)          // Sí
         {
@@ -154,6 +208,6 @@ static class Updater
         {
             SetSkippedVersion(u.Tag);
         }
-        // r == 7 (No): no hace nada, volverá a avisar en el próximo inicio
+        // r == 7 (No): volverá a avisar en el próximo inicio
     }
 }

@@ -6,6 +6,9 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 
+		<!-- Versión de la aplicación -->
+		<Version>1.1.1</Version>
+
 		<!-- Icono del ejecutable -->
 		<ApplicationIcon>icono.ico</ApplicationIcon>
 

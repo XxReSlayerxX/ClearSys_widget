@@ -53,6 +53,7 @@ namespace ClearSys_widget
         public static void Main()
         {
             Ventana.Ejecutar();
+            _ = Task.Run(() => Updater.RunAsync());
         }
     }
 

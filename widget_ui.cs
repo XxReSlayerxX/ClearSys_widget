@@ -49,10 +49,10 @@ namespace ClearSys_widget
 
         // ---- Ocultar arriba (queda solo una flecha) ----
         public const int OCULTAR_DISTANCIA_BORDE = 12;   // si el widget queda a menos de estos píxeles del borde superior, se oculta solo
-        public const int OCULTAR_RETARDO_MS = 800;       // tiempo con el ratón fuera del widget antes de ocultarse
-        public const int FLECHA_ANCHO = 44;              // tamaño de la flecha cuando está oculto
-        public const int FLECHA_ALTO = 14;
-        public const int FLECHA_ZONA_EXTRA = 8;          // margen alrededor de la flecha que cuenta como "acercar el ratón"
+        public const int OCULTAR_RETARDO_MS = 200;       // tiempo con el ratón fuera del widget antes de ocultarse
+        public const int FLECHA_ANCHO = 40;              // tamaño de la flecha cuando está oculto
+        public const int FLECHA_ALTO = 10;
+        public const int FLECHA_ZONA_EXTRA = 0;          // margen alrededor de la flecha que cuenta como "acercar el ratón"
         public const int INTERVALO_RATON_MS = 50;        // cada cuánto se mira el ratón (candado y flecha)
 
         public const int TEXTO_X_INICIO = 54;

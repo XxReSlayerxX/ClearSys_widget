@@ -8,7 +8,7 @@
 //      Ocultar / Revelar ..... pliega el widget a una flecha y lo despliega.
 //      AjustarAlBorde ........ pega el widget al borde superior al soltarlo.
 //      TickRaton ............. temporizador rápido que vigila el ratón.
-//      APantalla, AreaTrabajo, CercaDelBordeSuperior: apoyos de lo anterior.
+//      APantalla, AreaTrabajo, CercaDelBordeSuperior, ZonaIcono: apoyos de lo anterior.
 //    MostrarMenu ............. menú de clic derecho y de la bandeja.
 //    WndProcWidget ........... recibe todos los mensajes de la ventana:
 //                              bandeja, temporizadores, pintado, clics,
@@ -16,7 +16,8 @@
 //
 //  QUÉ HACE
 //    Decide qué pasa cuando el usuario toca el widget. Con candado cerrado
-//    el widget es fijo y los clics lo atraviesan (solo el candado responde).
+//    el widget es fijo y los clics lo atraviesan (solo el candado y el
+//    icono del optimizador responden).
 //    Con candado abierto se puede mover, usar y, si queda pegado arriba,
 //    se oculta solo. Mientras está oculto, deja de medir (hiberna).
 // =====================================================================
@@ -39,6 +40,13 @@ namespace ClearSys_widget
         //  CANDADO Y OCULTAR ARRIBA
         // =====================================================================
         static RECT Inflar(RECT r, int d) { return R(r.Left - d, r.Top - d, r.Right + d, r.Bottom + d); }
+
+        // Zona del icono del optimizador (coordenadas de la ventana)
+        static RECT ZonaIcono()
+        {
+            int top = (Cfg.ALTO - Cfg.ICONO_TAM) / 2;
+            return R(Cfg.ICONO_X, top, Cfg.ICONO_X + Cfg.ICONO_TAM, top + Cfg.ICONO_TAM);
+        }
 
         // Una zona del widget (coordenadas de la ventana) pasada a coordenadas de pantalla
         static RECT APantalla(IntPtr hwnd, RECT z)
@@ -134,11 +142,12 @@ namespace ClearSys_widget
 
             if (_bloqueado)
             {
-                // Solo el candado recibe clics; el resto del widget los deja pasar
-                bool sobreCandado = En(APantalla(hwnd, _zonaCandado), c.X, c.Y);
-                if (sobreCandado == _atravesar)
+                // Solo el candado y el icono del optimizador reciben clics; el resto del widget los deja pasar
+                bool sobreActivo = En(APantalla(hwnd, _zonaCandado), c.X, c.Y)
+                                || En(APantalla(hwnd, ZonaIcono()), c.X, c.Y);
+                if (sobreActivo == _atravesar)
                 {
-                    _atravesar = !sobreCandado;
+                    _atravesar = !sobreActivo;
                     AplicarAtravesar(hwnd);
                 }
                 return;
@@ -335,16 +344,16 @@ namespace ClearSys_widget
                 case WM_NCHITTEST:
                     {
                         // Oculto: toda la flecha es "clic".
-                        // Candado: siempre es "clic". Con candado cerrado el resto del widget no existe para el ratón.
-                        // Candado abierto: icono y engranaje son "clic"; el resto sirve para arrastrar.
+                        // Candado e icono del optimizador: siempre son "clic" (también con candado cerrado).
+                        // Con candado cerrado el resto del widget no existe para el ratón.
+                        // Candado abierto: el engranaje también es "clic"; el resto sirve para arrastrar.
                         if (_oculto) return (IntPtr)HTCLIENT;
                         var p = new POINT((short)LO(lp), (short)HI(lp));
                         W.ScreenToClient(hwnd, ref p);
                         if (En(_zonaCandado, p.X, p.Y)) return (IntPtr)HTCLIENT;
+                        if (En(ZonaIcono(), p.X, p.Y)) return (IntPtr)HTCLIENT;
                         if (_bloqueado) return (IntPtr)HTTRANSPARENT;
-                        if (En(R(Cfg.ICONO_X, (Cfg.ALTO - Cfg.ICONO_TAM) / 2, Cfg.ICONO_X + Cfg.ICONO_TAM, (Cfg.ALTO - Cfg.ICONO_TAM) / 2 + Cfg.ICONO_TAM), p.X, p.Y)
-                            || En(_zonaEngranaje, p.X, p.Y))
-                            return (IntPtr)HTCLIENT;
+                        if (En(_zonaEngranaje, p.X, p.Y)) return (IntPtr)HTCLIENT;
                         return (IntPtr)HTCAPTION;
                     }
 
@@ -364,11 +373,10 @@ namespace ClearSys_widget
                 case WM_LBUTTONUP:
                     {
                         int x = (short)LO(lp), y = (short)HI(lp);
-                        int top = (Cfg.ALTO - Cfg.ICONO_TAM) / 2;
                         if (_oculto) Revelar(hwnd);
                         else if (En(_zonaCandado, x, y)) AlternarCandado(hwnd);
+                        else if (En(ZonaIcono(), x, y)) IniciarOptimizacion(hwnd);   // funciona con o sin candado
                         else if (_bloqueado) { /* candado cerrado: lo demás no responde */ }
-                        else if (En(R(Cfg.ICONO_X, top, Cfg.ICONO_X + Cfg.ICONO_TAM, top + Cfg.ICONO_TAM), x, y)) IniciarOptimizacion(hwnd);
                         else if (En(_zonaEngranaje, x, y)) AlternarAjustes(hwnd);
                         return IntPtr.Zero;
                     }

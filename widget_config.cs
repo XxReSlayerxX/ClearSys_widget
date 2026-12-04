@@ -297,8 +297,13 @@ namespace ClearSys_widget
 
             // Transparencia
             Texto(hdc, _fTexto, Cfg.COLOR_TEXTO, "Transparencia: " + S.TranspPct + "%",
-                R(AjCfg.MARGEN, Y_TRANSP, w - AjCfg.MARGEN, Y_TRANSP + 22), IZQ);
+                R(AjCfg.MARGEN, Y_TRANSP+5, w - AjCfg.MARGEN, Y_TRANSP + 22), IZQ);
             DibujarSlider(hdc);
+
+            // Version
+            Texto(hdc, _fPeq, Cfg.COLOR_TEXTO_APAGADO,
+                "Versión V" + Info.Version,
+                R(AjCfg.MARGEN, Y_DESC + 36, w - AjCfg.MARGEN, Y_DESC + AjCfg.DESC_ALTO ), PARRAFO);
 
             W.BitBlt(hdcPantalla, 0, 0, w, h, hdc, 0, 0, 0x00CC0020);
             W.SelectObject(hdc, bmpViejo);

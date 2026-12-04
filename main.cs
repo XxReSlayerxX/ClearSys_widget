@@ -73,6 +73,12 @@ namespace ClearSys_widget
         public static readonly bool[] MostrarInicial = { true, false, false, false, true, false };
     }
 
+    static class Info
+    {
+        public static readonly string Version =
+            System.Reflection.Assembly.GetExecutingAssembly().GetName().Version!.ToString(2);
+    }
+
     static class Est
     {
         public const int CARGANDO = 0, OK = 1, NO_DISP = 2, SIN_LHM = 3, SIN_ADMIN = 4;

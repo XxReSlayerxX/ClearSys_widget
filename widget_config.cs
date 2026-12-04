@@ -50,7 +50,8 @@ namespace ClearSys_widget
         public const int RADIO_ESQUINAS = 44;
 
         public const int TRANSPARENCIA_INICIAL = 33;     // transparencia del fondo/contorno (%)
-        public const int TRANSPARENCIA_MAXIMA = 80;      // máximo de las dos transparencias (%)
+        public const int TRANSPARENCIA_MAXIMA = 100;     // máximo de la transparencia del fondo/contorno (%): 100 = desaparece del todo
+        public const int TRANSPARENCIA_TEXTO_MAXIMA = 80; // máximo de la transparencia de texto e iconos (%)
         public const int TRANSPARENCIA_TEXTO_INICIAL = 0; // transparencia de texto e iconos (%)
 
         // Tamaño general del widget (% de las medidas de abajo). Lo cambia el usuario en Ajustes avanzados.
@@ -86,10 +87,14 @@ namespace ClearSys_widget
 
         public const string FUENTE_NOMBRE = "Segoe UI Semibold";
         public const int FUENTE_TAM = 16;
+        // ---- Contorno del texto (negro, alrededor de las letras) ----
+        public const int CONTORNO_TEXTO = 1;             // GROSOR en píxeles a tamaño 100 % (0 = sin contorno). 1 es el mínimo posible
+        public const int CONTORNO_FUERZA = 60;          // FUERZA del contorno (%): bájala (p. ej. 60) para que se vea más fino/suave
 
         public static readonly int COLOR_FONDO = Rgb(0, 0, 0);
         public static readonly int COLOR_TEXTO = Rgb(255, 255, 255);
         public static readonly int COLOR_TEXTO_APAGADO = Rgb(150, 150, 150);
+        public static readonly int COLOR_CONTORNO_TEXTO = Rgb(0, 0, 0);   // color del contorno del texto
         public static readonly int COLOR_TEMP_ALTA = Rgb(255, 90, 90);
         public static readonly int COLOR_ICONO = Rgb(80, 170, 255);
         public static readonly int COLOR_ICONO_OCUPADO = Rgb(255, 180, 60);
@@ -210,6 +215,7 @@ namespace ClearSys_widget
         public static int EspacioItems { get { return E(Cfg.ESPACIO_ENTRE_ITEMS); } }
         public static int EspacioAntesEngranaje { get { return E(Cfg.ESPACIO_ANTES_ENGRANAJE); } }
         public static int FuenteTam { get { return E(Cfg.FUENTE_TAM); } }
+        public static int ContornoTexto { get { return Cfg.CONTORNO_TEXTO <= 0 ? 0 : E(Cfg.CONTORNO_TEXTO); } }
         public static int FlechaAncho { get { return E(Cfg.FLECHA_ANCHO); } }
         public static int FlechaAlto { get { return E(Cfg.FLECHA_ALTO); } }
         public static int TextoAjusteY { get { return (int)Math.Round(Cfg.TEXTO_AJUSTE_Y * Escala / 100.0); } }   // puede ser 0
@@ -228,7 +234,7 @@ namespace ClearSys_widget
         public static void Cargar()
         {
             Escala = Limitar(Ini.LeerInt("Escala", Cfg.ESCALA_INICIAL), Cfg.ESCALA_MINIMA, Cfg.ESCALA_MAXIMA);
-            TranspTexto = Limitar(Ini.LeerInt("TranspTexto", Cfg.TRANSPARENCIA_TEXTO_INICIAL), 0, Cfg.TRANSPARENCIA_MAXIMA);
+            TranspTexto = Limitar(Ini.LeerInt("TranspTexto", Cfg.TRANSPARENCIA_TEXTO_INICIAL), 0, Cfg.TRANSPARENCIA_TEXTO_MAXIMA);
             ColorTexto = Ini.LeerInt("ColorTexto", Cfg.COLOR_TEXTO) & 0xFFFFFF;
             ColorIconos = Ini.LeerInt("ColorIconos", Cfg.COLOR_ICONO) & 0xFFFFFF;
         }
@@ -313,7 +319,7 @@ namespace ClearSys_widget
 
         // Datos de cada barra
         static int SlMin(int i) { return i == SL_ESCALA ? Cfg.ESCALA_MINIMA : 0; }
-        static int SlMax(int i) { return i == SL_ESCALA ? Cfg.ESCALA_MAXIMA : Cfg.TRANSPARENCIA_MAXIMA; }
+        static int SlMax(int i) { return i == SL_ESCALA ? Cfg.ESCALA_MAXIMA : (i == SL_FONDO ? Cfg.TRANSPARENCIA_MAXIMA : Cfg.TRANSPARENCIA_TEXTO_MAXIMA); }
         static int SlValor(int i) { return i == SL_ESCALA ? Tema.Escala : (i == SL_FONDO ? S.TranspPct : Tema.TranspTexto); }
         static string SlTexto(int i)
         {

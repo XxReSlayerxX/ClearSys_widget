@@ -36,10 +36,28 @@ namespace ClearSys_widget
         // =====================================================================
         //  DIBUJO DEL WIDGET
         // =====================================================================
+        // true mientras se dibuja la máscara del contorno: todo en blanco y sin huecos (rayo, agujero del engranaje, ranura del candado)
+        static bool _modoMascara;
+
+        const int BLANCO = 0xFFFFFF;
+
+        // Puntos del rayo (diseñado para tam = 28; se escala solo)
+        static POINT[] PuntosRayo()
+        {
+            int tam = Tema.IconoTam, top = (Tema.Alto - tam) / 2, left = Tema.IconoX;
+            int[,] rel = { { 3, -12 }, { -6, 1 }, { -1, 1 }, { -4, 12 }, { 6, -3 }, { 1, -3 } };
+            double escala = tam / 28.0;
+            int cx = left + tam / 2, cy = top + tam / 2;
+            var rayo = new POINT[6];
+            for (int i = 0; i < 6; i++)
+                rayo[i] = new POINT(cx + (int)(rel[i, 0] * escala), cy + (int)(rel[i, 1] * escala));
+            return rayo;
+        }
+
         // Icono circular con rayo (posición/tamaño: Cfg.ICONO_X y Cfg.ICONO_TAM)
         static void DibujarIcono(IntPtr hdc, bool ocupado)
         {
-            IntPtr bCirculo = W.CreateSolidBrush(ocupado ? Cfg.COLOR_ICONO_OCUPADO : Tema.ColorIconos);
+            IntPtr bCirculo = W.CreateSolidBrush(_modoMascara ? BLANCO : (ocupado ? Cfg.COLOR_ICONO_OCUPADO : Tema.ColorIconos));
             IntPtr sinBorde = W.GetStockObject(8);   // NULL_PEN
             IntPtr viejoB = W.SelectObject(hdc, bCirculo);
             IntPtr viejoP = W.SelectObject(hdc, sinBorde);
@@ -47,21 +65,32 @@ namespace ClearSys_widget
             int tam = Tema.IconoTam, top = (Tema.Alto - tam) / 2, left = Tema.IconoX;
             W.Ellipse(hdc, left, top, left + tam + 1, top + tam + 1);
 
-            // Puntos del rayo relativos al centro (diseñado para tam = 28; se escala solo)
-            int[,] rel = { { 3, -12 }, { -6, 1 }, { -1, 1 }, { -4, 12 }, { 6, -3 }, { 1, -3 } };
-            double escala = tam / 28.0;
-            int cx = left + tam / 2, cy = top + tam / 2;
-            var rayo = new POINT[6];
-            for (int i = 0; i < 6; i++)
-                rayo[i] = new POINT(cx + (int)(rel[i, 0] * escala), cy + (int)(rel[i, 1] * escala));
-            IntPtr bRayo = W.CreateSolidBrush(Cfg.COLOR_RAYO);
-            W.SelectObject(hdc, bRayo);
-            W.Polygon(hdc, rayo, 6);
+            IntPtr bRayo = IntPtr.Zero;
+            if (!_modoMascara)
+            {
+                bRayo = W.CreateSolidBrush(Cfg.COLOR_RAYO);
+                W.SelectObject(hdc, bRayo);
+                W.Polygon(hdc, PuntosRayo(), 6);
+            }
 
             W.SelectObject(hdc, viejoB);
             W.SelectObject(hdc, viejoP);
             W.DeleteObject(bCirculo);
-            W.DeleteObject(bRayo);
+            if (bRayo != IntPtr.Zero) W.DeleteObject(bRayo);
+        }
+
+        // Máscara del rayo (en blanco): Capa lo rellena de negro sólido, para que no se vea el texto ni el escritorio a través de él
+        static void DibujarRayoMascara(IntPtr hdc)
+        {
+            if (_oculto) return;
+            IntPtr b = W.CreateSolidBrush(BLANCO);
+            IntPtr sinBorde = W.GetStockObject(8);
+            IntPtr viejoB = W.SelectObject(hdc, b);
+            IntPtr viejoP = W.SelectObject(hdc, sinBorde);
+            W.Polygon(hdc, PuntosRayo(), 6);
+            W.SelectObject(hdc, viejoB);
+            W.SelectObject(hdc, viejoP);
+            W.DeleteObject(b);
         }
 
         // Engranaje (tamaño: Cfg.ENGRANAJE_TAM)
@@ -85,16 +114,19 @@ namespace ClearSys_widget
                                                (int)Math.Floor(cy + rad[k] * Math.Sin(ang[k]) + 0.5));
             }
 
-            IntPtr bGear = W.CreateSolidBrush(_bloqueado ? Tema.Mezclar(Tema.ColorIconos, Cfg.COLOR_FONDO, 55) : Tema.ColorIconos);   // apagado con el candado cerrado
+            IntPtr bGear = W.CreateSolidBrush(_modoMascara ? BLANCO : _bloqueado ? Tema.Mezclar(Tema.ColorIconos, Cfg.COLOR_FONDO, 55) : Tema.ColorIconos);   // apagado con el candado cerrado
             IntPtr bHueco = W.CreateSolidBrush(Cfg.COLOR_FONDO);
             IntPtr sinBorde = W.GetStockObject(8);
             IntPtr viejoB = W.SelectObject(hdc, bGear);
             IntPtr viejoP = W.SelectObject(hdc, sinBorde);
             W.Polygon(hdc, pts, dientes * 4);
 
-            W.SelectObject(hdc, bHueco);
-            int hr = (int)(Rr * 0.32);             // radio del agujero central
-            W.Ellipse(hdc, (int)cx - hr, (int)cy - hr, (int)cx + hr + 1, (int)cy + hr + 1);
+            if (!_modoMascara)
+            {
+                W.SelectObject(hdc, bHueco);
+                int hr = (int)(Rr * 0.32);             // radio del agujero central
+                W.Ellipse(hdc, (int)cx - hr, (int)cy - hr, (int)cx + hr + 1, (int)cy + hr + 1);
+            }
 
             W.SelectObject(hdc, viejoB);
             W.SelectObject(hdc, viejoP);
@@ -110,7 +142,7 @@ namespace ClearSys_widget
         {
             RECT z = _zonaCandado;
             int s = z.Right - z.Left;
-            int color = Tema.ColorIconos;
+            int color = _modoMascara ? BLANCO : Tema.ColorIconos;
 
             int cx = z.Left + s / 2;                                // columna central (todo se simetriza sobre ella)
             int medioCuerpo = (int)(s * 0.44);                      // medio ancho del cuerpo
@@ -156,7 +188,7 @@ namespace ClearSys_widget
 
             int oy = cuerpoTop + (cuerpoBajo - cuerpoTop) / 2;      // ranura de la cerradura
             RECT ranura = R(cx, oy - 1, cx + 1, oy + 3);
-            W.FillRect(hdc, ref ranura, bOjo);
+            if (!_modoMascara) W.FillRect(hdc, ref ranura, bOjo);
 
             W.SelectObject(hdc, viejoB);
             W.SelectObject(hdc, viejoP);
@@ -168,12 +200,15 @@ namespace ClearSys_widget
         static void DibujarFlecha(IntPtr hdc)
         {
             int w = Tema.FlechaAncho, h = Tema.FlechaAlto;
-            RECT r = R(0, 0, w, h);
-            IntPtr fondo = W.CreateSolidBrush(Cfg.COLOR_FONDO);
-            W.FillRect(hdc, ref r, fondo);
-            W.DeleteObject(fondo);
+            if (!_modoMascara)
+            {
+                RECT r = R(0, 0, w, h);
+                IntPtr fondo = W.CreateSolidBrush(Cfg.COLOR_FONDO);
+                W.FillRect(hdc, ref r, fondo);
+                W.DeleteObject(fondo);
+            }
 
-            IntPtr brocha = W.CreateSolidBrush(Tema.ColorIconos);
+            IntPtr brocha = W.CreateSolidBrush(_modoMascara ? BLANCO : Tema.ColorIconos);
             IntPtr sinBorde = W.GetStockObject(8);
             IntPtr viejoB = W.SelectObject(hdc, brocha);
             IntPtr viejoP = W.SelectObject(hdc, sinBorde);
@@ -213,51 +248,94 @@ namespace ClearSys_widget
         static void Dibujar(IntPtr hwnd)
         {
             if (hwnd == IntPtr.Zero) return;
-            int aFondo = Opacidad(S.TranspPct);
+            // Mínimo 1/255 (invisible a simple vista): con alfa 0 Windows deja pasar los clics a través de la ventana,
+            // y al 100 % de transparencia ya no se podría arrastrar el widget ni acercar el ratón al candado/engranaje.
+            int aFondo = Math.Max(1, Opacidad(S.TranspPct));
             int aContenido = Opacidad(Tema.TranspTexto);
 
+            int aContorno = aContenido * Cfg.CONTORNO_FUERZA / 100;
+
             if (_oculto)
-                Capa.Presentar(hwnd, Tema.FlechaAncho, Tema.FlechaAlto, Cfg.COLOR_FONDO, aFondo, aContenido, DibujarFlecha);
+                Capa.Presentar(hwnd, Tema.FlechaAncho, Tema.FlechaAlto, Cfg.COLOR_FONDO, aFondo, aContenido, DibujarFlecha,
+                               Tema.ContornoTexto > 0 ? (Action<IntPtr>)DibujarContornoMascara : null, Cfg.COLOR_CONTORNO_TEXTO, aContorno, null);
             else
-                Capa.Presentar(hwnd, _ancho, Tema.Alto, Cfg.COLOR_FONDO, aFondo, aContenido, DibujarContenido);
+                Capa.Presentar(hwnd, _ancho, Tema.Alto, Cfg.COLOR_FONDO, aFondo, aContenido, DibujarContenido,
+                               Tema.ContornoTexto > 0 ? (Action<IntPtr>)DibujarContornoMascara : null, Cfg.COLOR_CONTORNO_TEXTO, aContorno,
+                               DibujarRayoMascara);
         }
 
-        // Texto e iconos del widget (el fondo ya viene pintado por Capa)
-        static void DibujarContenido(IntPtr hdc)
+        // Recorre los textos que se ven ahora (datos, "Optimizando..." o mensaje) con su rectángulo y color
+        static void RecorrerTextos(Action<string, RECT, int> f)
         {
-            const uint DT_VCENTER = 4, DT_SINGLELINE = 0x20, DT_END_ELLIPSIS = 0x8000;
-            const uint fmt = DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
-
-            DibujarIcono(hdc, _optimizando);
-            DibujarEngranaje(hdc);
-            DibujarCandado(hdc);
-
-            W.SetBkMode(hdc, 1);
-            W.SelectObject(hdc, _fuente);
-            W.SetTextColor(hdc, Tema.ColorTexto);
             int y0 = Tema.TextoAjusteY, y1 = Tema.Alto + Tema.TextoAjusteY;   // subir/bajar el texto: Cfg.TEXTO_AJUSTE_Y
             int xFin = _zonaCandado.Left - 8;
 
             if (_optimizando)
-            {
-                RECT t = R(Tema.TextoXInicio, y0, xFin, y1);
-                W.DrawTextW(hdc, "Optimizando...", -1, ref t, fmt);
-            }
+                f("Optimizando...", R(Tema.TextoXInicio, y0, xFin, y1), Tema.ColorTexto);
             else if (Environment.TickCount64 < _mensajeHasta)
-            {
-                RECT t = R(Tema.TextoXInicio, y0, xFin, y1);
-                W.DrawTextW(hdc, _mensaje, -1, ref t, fmt);
-            }
+                f(_mensaje, R(Tema.TextoXInicio, y0, xFin, y1), Tema.ColorTexto);
             else
             {
                 for (int i = 0; i < It.N; i++)
                 {
                     if (!S.Mostrar[i]) continue;
                     string texto = FormatearItem(i, out int color);
-                    W.SetTextColor(hdc, color);
-                    RECT t = R(_xItem[i], y0, _xItem[i] + _wItem[i] + Tema.EspacioItems - 2, y1);
-                    W.DrawTextW(hdc, texto, -1, ref t, fmt);
+                    f(texto, R(_xItem[i], y0, _xItem[i] + _wItem[i] + Tema.EspacioItems - 2, y1), color);
                 }
+            }
+        }
+
+        const uint FMT_TEXTO = 4 | 0x20 | 0x8000;   // DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS
+
+        // Texto e iconos del widget (el fondo ya viene pintado por Capa)
+        static void DibujarContenido(IntPtr hdc)
+        {
+            DibujarIcono(hdc, _optimizando);
+            DibujarEngranaje(hdc);
+            DibujarCandado(hdc);
+
+            W.SetBkMode(hdc, 1);
+            W.SelectObject(hdc, _fuente);
+            RecorrerTextos((texto, t, color) =>
+            {
+                W.SetTextColor(hdc, color);
+                W.DrawTextW(hdc, texto, -1, ref t, FMT_TEXTO);
+            });
+        }
+
+        [DllImport("gdi32.dll")]
+        static extern bool SetViewportOrgEx(IntPtr hdc, int x, int y, IntPtr lpPoint);
+
+        // Máscara del contorno: textos e iconos en blanco sobre negro, desplazados en cruz (izquierda, derecha, arriba, abajo).
+        // Capa la convierte en el contorno (color Cfg.COLOR_CONTORNO_TEXTO). Grosor: Cfg.CONTORNO_TEXTO.
+        static void DibujarContornoMascara(IntPtr hdc)
+        {
+            int g = Tema.ContornoTexto;
+            if (g <= 0) return;
+            int[,] desp = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+
+            _modoMascara = true;
+            try
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    SetViewportOrgEx(hdc, desp[k, 0] * g, desp[k, 1] * g, IntPtr.Zero);   // desplaza todo lo que se dibuje
+                    if (_oculto) { DibujarFlecha(hdc); continue; }
+
+                    DibujarIcono(hdc, _optimizando);
+                    DibujarEngranaje(hdc);
+                    DibujarCandado(hdc);
+
+                    W.SetBkMode(hdc, 1);
+                    W.SelectObject(hdc, _fuente);
+                    W.SetTextColor(hdc, BLANCO);
+                    RecorrerTextos((texto, t, color) => W.DrawTextW(hdc, texto, -1, ref t, FMT_TEXTO));
+                }
+            }
+            finally
+            {
+                SetViewportOrgEx(hdc, 0, 0, IntPtr.Zero);
+                _modoMascara = false;
             }
         }
     }
@@ -304,7 +382,26 @@ namespace ClearSys_widget
         // Distancia de color (0..64) a partir de la cual un píxel cuenta como "contenido" al 100 %
         const int RANGO_BORDE = 64;
 
-        public static void Presentar(IntPtr hwnd, int w, int h, int colorFondo, int alfaFondo, int alfaContenido, Action<IntPtr> pintar)
+        // Dibuja una máscara (blanco sobre negro) y devuelve su cobertura 0..255 por píxel
+        static int[] Mascara(IntPtr hdc, IntPtr bits, int w, int h, Action<IntPtr> pintar)
+        {
+            RECT todo = new RECT { Left = 0, Top = 0, Right = w, Bottom = h };
+            IntPtr negro = W.CreateSolidBrush(0);
+            W.FillRect(hdc, ref todo, negro);
+            W.DeleteObject(negro);
+            pintar(hdc);
+            GdiFlush();
+
+            int[] m = new int[w * h];
+            Marshal.Copy(bits, m, 0, m.Length);
+            for (int i = 0; i < m.Length; i++) m[i] &= 255;
+            return m;
+        }
+
+        // pintarContorno (opcional): máscara del contorno; se coloca DETRÁS de lo dibujado, con color colorContorno y opacidad alfaContorno (0..255).
+        // pintarNegro (opcional): máscara de zonas que deben quedar en negro sólido (con la opacidad del contenido), p. ej. el rayo del icono.
+        public static void Presentar(IntPtr hwnd, int w, int h, int colorFondo, int alfaFondo, int alfaContenido, Action<IntPtr> pintar,
+                                     Action<IntPtr> pintarContorno, int colorContorno, int alfaContorno, Action<IntPtr> pintarNegro)
         {
             if (hwnd == IntPtr.Zero || w <= 0 || h <= 0) return;
 
@@ -362,6 +459,45 @@ namespace ClearSys_widget
 
                     r = r * a / 255; g = g * a / 255; b = b * a / 255;
                     px[i] = unchecked((a << 24) | (r << 16) | (g << 8) | b);
+                }
+
+                // 2b) Contorno: máscara aparte, colocada DETRÁS de lo ya dibujado (negro real, no depende del fondo)
+                if (pintarContorno != null && alfaContorno > 0)
+                {
+                    int[] mask = Mascara(hdc, bits, w, h, pintarContorno);
+                    int cr = colorContorno & 255, cg = (colorContorno >> 8) & 255, cb = (colorContorno >> 16) & 255;
+
+                    for (int i = 0; i < n; i++)
+                    {
+                        int ao = alfaContorno * mask[i] / 255;       // opacidad del contorno en este píxel
+                        if (ao == 0) continue;
+
+                        uint p = (uint)px[i];
+                        int a = (int)(p >> 24), r = (int)((p >> 16) & 255), g = (int)((p >> 8) & 255), b = (int)(p & 255);
+
+                        int libre = ao * (255 - a) / 255;            // parte del píxel que el contorno aporta por detrás
+                        a += libre;
+                        r += cr * libre / 255; g += cg * libre / 255; b += cb * libre / 255;
+                        px[i] = unchecked((a << 24) | (r << 16) | (g << 8) | b);
+                    }
+                }
+
+                // 2c) Zonas de negro sólido (rayo): negro con la opacidad del contenido, por encima de todo
+                if (pintarNegro != null)
+                {
+                    int[] mask = Mascara(hdc, bits, w, h, pintarNegro);
+                    for (int i = 0; i < n; i++)
+                    {
+                        int m = mask[i];
+                        if (m == 0) continue;
+
+                        uint p = (uint)px[i];
+                        int a = (int)(p >> 24), r = (int)((p >> 16) & 255), g = (int)((p >> 8) & 255), b = (int)(p & 255);
+
+                        a = (a * (255 - m) + alfaContenido * m) / 255;
+                        r = r * (255 - m) / 255; g = g * (255 - m) / 255; b = b * (255 - m) / 255;
+                        px[i] = unchecked((a << 24) | (r << 16) | (g << 8) | b);
+                    }
                 }
                 Marshal.Copy(px, 0, bits, n);
 

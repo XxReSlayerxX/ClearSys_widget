@@ -89,7 +89,7 @@ namespace ClearSys_widget
         public const int FUENTE_TAM = 16;
         // ---- Contorno del texto (negro, alrededor de las letras) ----
         public const int CONTORNO_TEXTO = 1;             // GROSOR en píxeles a tamaño 100 % (0 = sin contorno). 1 es el mínimo posible
-        public const int CONTORNO_FUERZA = 60;          // FUERZA del contorno (%): bájala (p. ej. 60) para que se vea más fino/suave
+        public const int CONTORNO_FUERZA = 80;          // FUERZA del contorno (%): bájala (p. ej. 60) para que se vea más fino/suave
 
         public static readonly int COLOR_FONDO = Rgb(0, 0, 0);
         public static readonly int COLOR_TEXTO = Rgb(255, 255, 255);

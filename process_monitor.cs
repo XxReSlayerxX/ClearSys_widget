@@ -11,14 +11,15 @@
 //                de la clase.
 //    Pdh ....... uso de GPU con el contador de Windows
 //                "GPU Engine(*)\Utilization Percentage". Sirve para NVIDIA,
-//                AMD e Intel; es el respaldo cuando NVML no está.
-//    Nvml ...... GPU NVIDIA con nvml.dll (viene con el driver):
-//                  - LeerUso:  uso de GPU (el mismo dato que Afterburner).
-//                  - LeerTemp: temperatura en °C.
+//                AMD e Intel; es el método de las GPU que no son NVIDIA
+//                (y el respaldo cuando NVML no está).
+//    Nvml ...... uso de GPU NVIDIA con nvml.dll (viene con el driver), el
+//                mismo dato que muestra Afterburner. Solo funciona en NVIDIA
+//                y NO lee temperatura.
 //    GpuTemp ... temperatura de GPU NVIDIA, AMD e Intel con
-//                LibreHardwareMonitorLib. Es el respaldo cuando NVML no
-//                está o no responde (AMD, Intel). Si la GPU no expone
-//                sensor de temperatura (algunas integradas) se muestra "--".
+//                LibreHardwareMonitorLib (único método para temperatura).
+//                Si la GPU no expone sensor de temperatura (algunas
+//                integradas) se muestra "--".
 //    Gpu ....... hilo propio que mide uso y temperatura de la GPU sin frenar
 //                la ventana. Solo mide lo que está activado en Ajustes y se
 //                pausa cuando el widget hiberna (S.Activo = 0).
@@ -33,7 +34,8 @@
 //
 //  REQUISITOS (CpuTemp y GpuTemp)
 //    - Ejecutar como administrador (app.manifest).
-//    - Paquete NuGet "LibreHardwareMonitorLib" en el .csproj.
+//    - Paquete NuGet "LibreHardwareMonitorLib" en el .csproj
+//      (conviene la última versión para que lea bien las GPU AMD recientes).
 //    - CpuTemp.Iniciar() debe llamarse al crear la ventana.
 //
 //  NO ESTÁ AQUÍ
@@ -173,18 +175,17 @@ namespace ClearSys_widget
     }
 
     // =====================================================================
-    //  NVML (uso y temperatura GPU NVIDIA)
+    //  NVML (solo uso de GPU NVIDIA)
+    //  La temperatura ya NO se lee aquí: va por LibreHardwareMonitor (GpuTemp).
     // =====================================================================
     static class Nvml
     {
         delegate int FnInit();
         delegate int FnHandle(uint index, out IntPtr dev);
-        delegate int FnTemp(IntPtr dev, int sensor, out uint temp);
 
         [StructLayout(LayoutKind.Sequential)] struct Uso { public uint gpu, memoria; }
         delegate int FnUso(IntPtr dev, out Uso uso);
 
-        static FnTemp _temp;
         static FnUso _uso;
         static IntPtr _dev;
 
@@ -199,15 +200,11 @@ namespace ClearSys_widget
 
                 if (!NativeLibrary.TryGetExport(m, "nvmlInit_v2", out IntPtr pInit)) return false;
                 if (!NativeLibrary.TryGetExport(m, "nvmlDeviceGetHandleByIndex_v2", out IntPtr pHandle)) return false;
-                if (!NativeLibrary.TryGetExport(m, "nvmlDeviceGetTemperature", out IntPtr pTemp)) return false;
+                if (!NativeLibrary.TryGetExport(m, "nvmlDeviceGetUtilizationRates", out IntPtr pUso)) return false;
 
                 var init = Marshal.GetDelegateForFunctionPointer<FnInit>(pInit);
                 var handle = Marshal.GetDelegateForFunctionPointer<FnHandle>(pHandle);
-                _temp = Marshal.GetDelegateForFunctionPointer<FnTemp>(pTemp);
-
-                // Uso de GPU según NVML (el mismo dato que muestran Afterburner/RTSS). Opcional.
-                if (NativeLibrary.TryGetExport(m, "nvmlDeviceGetUtilizationRates", out IntPtr pUso))
-                    _uso = Marshal.GetDelegateForFunctionPointer<FnUso>(pUso);
+                _uso = Marshal.GetDelegateForFunctionPointer<FnUso>(pUso);
 
                 if (init() != 0) return false;
                 if (handle(0, out _dev) != 0) return false;
@@ -227,32 +224,75 @@ namespace ClearSys_widget
             }
             catch { return false; }
         }
-
-        public static bool LeerTemp(out uint t)
-        {
-            t = 0;
-            try { return _temp != null && _temp(_dev, 0, out t) == 0; }
-            catch { return false; }
-        }
     }
 
     // =====================================================================
     //  TEMPERATURA DE GPU (LibreHardwareMonitorLib) - NVIDIA, AMD e Intel
-    //  Respaldo cuando NVML no está disponible (AMD, Intel) o falla.
+    //  Único método para la temperatura de la GPU.
     //  Lo llama el hilo Gpu, así que no necesita hilo propio.
     //  Tiene su propio objeto Computer, aparte del de CpuTemp.
     // =====================================================================
     static class GpuTemp
     {
+        const int REINTENTO_MS = 10000;   // tras un error, se vuelve a intentar abrir el hardware cada 10 s
+
         static Computer _pc;
-        static bool _fallo;      // si el hardware no responde, no se insiste
+        static long _proximoIntento;      // TickCount64 a partir del cual se puede reintentar
+
+        sealed class UpdateVisitor : IVisitor
+        {
+            public void VisitComputer(IComputer computer) => computer.Traverse(this);
+
+            public void VisitHardware(IHardware hardware)
+            {
+                hardware.Update();
+                foreach (IHardware sub in hardware.SubHardware)
+                    sub.Accept(this);
+            }
+
+            public void VisitSensor(ISensor sensor) { }
+            public void VisitParameter(IParameter parameter) { }
+        }
+
+        static readonly UpdateVisitor _visitor = new UpdateVisitor();
 
         static bool EsGpu(HardwareType t) =>
             t == HardwareType.GpuNvidia || t == HardwareType.GpuAmd || t == HardwareType.GpuIntel;
 
+        // Temperatura de un hardware: "GPU Core" si existe; si no, la mayor
+        // (ignora sensores tipo "Distance to TjMax").
+        static double TempDe(IHardware hw)
+        {
+            double mayor = -1;
+
+            foreach (ISensor s in hw.Sensors)
+            {
+                if (s.SensorType != SensorType.Temperature || !s.Value.HasValue) continue;
+                if (s.Name.Contains("Distance", StringComparison.OrdinalIgnoreCase)) continue;
+
+                if (s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase))
+                    return s.Value.Value;
+
+                if (s.Value.Value > mayor) mayor = s.Value.Value;
+            }
+
+            // Algunas GPU (AMD/APU) guardan sus sensores en SubHardware
+            if (mayor < 0)
+            {
+                foreach (IHardware sub in hw.SubHardware)
+                {
+                    double t = TempDe(sub);
+                    if (t > mayor) mayor = t;
+                }
+            }
+
+            return mayor;
+        }
+
         public static int Leer()
         {
-            if (_fallo) return -1;
+            if (_pc == null && Environment.TickCount64 < _proximoIntento) return -1;
+
             try
             {
                 if (_pc == null)
@@ -261,27 +301,27 @@ namespace ClearSys_widget
                     _pc.Open();
                 }
 
-                // Se prefiere la GPU dedicada (NVIDIA/AMD) sobre la integrada (Intel)
+                _pc.Accept(_visitor);    // actualiza todas las GPU y sus subhardware
+
+                // Se prefiere la GPU dedicada sobre la integrada de Intel.
+                // Entre GPU del mismo nivel (p. ej. iGPU AMD + NVIDIA) gana la más caliente,
+                // que normalmente es la que está trabajando.
                 double mejor = -1;
                 int prioridadMejor = -1;
 
                 foreach (IHardware hw in _pc.Hardware)
                 {
                     if (!EsGpu(hw.HardwareType)) continue;
-                    hw.Update();
 
-                    double t = -1;
-                    foreach (ISensor s in hw.Sensors)
-                    {
-                        if (s.SensorType != SensorType.Temperature || !s.Value.HasValue) continue;
-                        // "GPU Core" es la principal; si no existe, se toma la mayor
-                        if (s.Name.Contains("Core", StringComparison.OrdinalIgnoreCase)) { t = s.Value.Value; break; }
-                        if (s.Value.Value > t) t = s.Value.Value;
-                    }
+                    double t = TempDe(hw);
                     if (t < 0) continue;
 
                     int prioridad = hw.HardwareType == HardwareType.GpuIntel ? 0 : 1;
-                    if (prioridad > prioridadMejor) { prioridadMejor = prioridad; mejor = t; }
+                    if (prioridad > prioridadMejor || (prioridad == prioridadMejor && t > mejor))
+                    {
+                        prioridadMejor = prioridad;
+                        mejor = t;
+                    }
                 }
 
                 return mejor >= 0 ? (int)Math.Round(mejor) : -1;
@@ -289,7 +329,7 @@ namespace ClearSys_widget
             catch
             {
                 Cerrar();
-                _fallo = true;
+                _proximoIntento = Environment.TickCount64 + REINTENTO_MS;
                 return -1;
             }
         }
@@ -304,7 +344,7 @@ namespace ClearSys_widget
 
     // =====================================================================
     //  GPU: hilo propio que mide uso (NVML / contadores de Windows) y
-    //  temperatura (NVML / LibreHardwareMonitor).
+    //  temperatura (LibreHardwareMonitor).
     //  Va aparte para que la lectura no frene la ventana. Solo mide lo que está
     //  marcado en Ajustes, y se duerme cuando el widget está hibernado.
     // =====================================================================
@@ -346,11 +386,12 @@ namespace ClearSys_widget
                         continue;
                     }
 
-                    // NVML se inicia si hace falta para el uso o para la temperatura
-                    if (!nvmlIntentado && (S.Mostrar[It.GPU] || S.Mostrar[It.GPUTEMP])) { nvmlIntentado = true; nvmlOk = Nvml.Iniciar(); }
+                    // NVML se inicia solo si hace falta para el uso de GPU
+                    if (!nvmlIntentado && S.Mostrar[It.GPU]) { nvmlIntentado = true; nvmlOk = Nvml.Iniciar(); }
 
                     // ---- Uso de GPU ----
-                    // NVIDIA: NVML (coincide con RTSS/Afterburner). Otras GPU: contadores de Windows.
+                    // NVIDIA: NVML (coincide con RTSS/Afterburner).
+                    // AMD / Intel (o si NVML no está): contadores de Windows (PDH).
                     if (S.Mostrar[It.GPU])
                     {
                         if (nvmlOk && Nvml.LeerUso(out uint uso)) S.Valor[It.GPU] = (int)uso;
@@ -372,13 +413,9 @@ namespace ClearSys_widget
                     else S.Valor[It.GPU] = -1;
 
                     // ---- Temperatura de GPU ----
-                    // NVIDIA: NVML. AMD / Intel (o si NVML falla): LibreHardwareMonitorLib.
+                    // Solo LibreHardwareMonitorLib (NVIDIA, AMD e Intel).
                     if (S.Mostrar[It.GPUTEMP])
-                    {
-                        int temp = (nvmlOk && Nvml.LeerTemp(out uint t)) ? (int)t : -1;
-                        if (temp < 0) temp = GpuTemp.Leer();
-                        S.Valor[It.GPUTEMP] = temp;
-                    }
+                        S.Valor[It.GPUTEMP] = GpuTemp.Leer();
                     else
                     {
                         GpuTemp.Cerrar();     // libera el hardware si el usuario lo desmarca

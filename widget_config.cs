@@ -4,6 +4,8 @@
 //  QUÉ HAY AQUÍ
 //    Cfg ............ medidas, colores y tiempos del widget principal.
 //    AjCfg .......... medidas y colores de la ventana de ajustes.
+//    Tema ........... tamaño, colores y transparencia de texto e iconos
+//                      (lo que el usuario elige en Ajustes avanzados).
 //    Ventana (parte) . la ventana de ajustes completa: posiciones, dibujo
 //                      de interruptores y barras, clics y su WndProc.
 //
@@ -11,7 +13,8 @@
 //    Es el único sitio donde se cambia el aspecto "a mano": tamaño, colores,
 //    redondeo, tiempos de ocultar, etc. Debajo de las clases de configuración
 //    está el código que abre, dibuja y atiende la ventana de ajustes
-//    (mostrar/ocultar datos, "Mantener encima", transparencia).
+//    (mostrar/ocultar datos, "Mantener encima" y el desplegable "Ajustes
+//    avanzados": tamaño, colores y las dos transparencias).
 //
 //  RELACIÓN CON OTROS ARCHIVOS
 //    Cfg la usan todos los archivos del widget.
@@ -46,8 +49,14 @@ namespace ClearSys_widget
         public const int ALTO = 20;
         public const int RADIO_ESQUINAS = 44;
 
-        public const int TRANSPARENCIA_INICIAL = 33;
-        public const int TRANSPARENCIA_MAXIMA = 80;
+        public const int TRANSPARENCIA_INICIAL = 33;     // transparencia del fondo/contorno (%)
+        public const int TRANSPARENCIA_MAXIMA = 80;      // máximo de las dos transparencias (%)
+        public const int TRANSPARENCIA_TEXTO_INICIAL = 0; // transparencia de texto e iconos (%)
+
+        // Tamaño general del widget (% de las medidas de abajo). Lo cambia el usuario en Ajustes avanzados.
+        public const int ESCALA_MINIMA = 70;
+        public const int ESCALA_MAXIMA = 160;
+        public const int ESCALA_INICIAL = 100;
 
         public const int MARGEN_PANTALLA_DERECHA = 20;
         public const int MARGEN_PANTALLA_ARRIBA = 20;
@@ -86,6 +95,7 @@ namespace ClearSys_widget
         public static readonly int COLOR_ICONO_OCUPADO = Rgb(255, 180, 60);
         public static readonly int COLOR_RAYO = Rgb(0, 0, 0);
         public static readonly int COLOR_ENGRANAJE = Rgb(200, 200, 200);
+        // (ya no se usan: el candado toma el color de iconos que elige el usuario)
         public static readonly int COLOR_CANDADO_ABIERTO = Rgb(200, 200, 200);
         public static readonly int COLOR_CANDADO_CERRADO = Rgb(255, 180, 60);
 
@@ -130,6 +140,15 @@ namespace ClearSys_widget
         public const int SLIDER_BOLA = 18;       // diámetro de la bolita
         public const int SLIDER_ZONA_ALTO = 24;  // alto de la zona donde se puede hacer clic para mover la barra
 
+        // ---- Ajustes avanzados (desplegable) ----
+        public const int AVANZ_FILA_ALTO = 30;       // alto de la fila "Ajustes avanzados" (la que lleva la flecha)
+        public const int AVANZ_ETIQUETA_ALTO = 20;   // alto del texto sobre cada barra
+        public const int AVANZ_BLOQUE_ALTO = AVANZ_ETIQUETA_ALTO + SLIDER_ZONA_ALTO + 2;   // etiqueta + barra
+        public const int AVANZ_COLOR_ALTO = 32;      // alto de cada fila de colores
+        public const int COLOR_BOLA = 20;            // diámetro de cada muestra de color
+        public const int COLOR_ETIQUETA_ANCHO = 62;  // ancho reservado al nombre ("Texto", "Iconos")
+        public const int VERSION_ALTO = 18;          // alto de la línea de versión
+
         // ---- Zona de mensajes de estado (avisos) ----
         public const int ESTADO_ALTO = 0;       // alto reservado para los avisos (se recorta si es más largo)
 
@@ -144,19 +163,105 @@ namespace ClearSys_widget
         public static readonly int COLOR_PISTA = Cfg.Rgb(60, 60, 60);        // barra de transparencia (parte vacía)
     }
 
+    // =====================================================================
+    //  TEMA DEL USUARIO (Ajustes > Ajustes avanzados)
+    //    - Escala: tamaño general del widget (ventana, texto e iconos).
+    //    - ColorTexto / ColorIconos: colores elegidos (sin rojo: el rojo queda
+    //      reservado para las alertas de temperatura alta).
+    //    - TranspTexto: transparencia de texto e iconos (%).
+    //    - La transparencia del fondo/contorno es S.TranspPct (ya existía).
+    //  Se guardan en el .ini con Ini.GuardarInt (Tema.Guardar) y se leen al
+    //  arrancar (Tema.Cargar).
+    //  Las medidas "escaladas" salen de las constantes de Cfg multiplicadas por
+    //  la escala; el resto del programa lee Tema.Alto, Tema.IconoTam, etc.
+    // =====================================================================
+    static class Tema
+    {
+        public static int Escala = Cfg.ESCALA_INICIAL;
+        public static int TranspTexto = Cfg.TRANSPARENCIA_TEXTO_INICIAL;
+        public static int ColorTexto = Cfg.COLOR_TEXTO;
+        public static int ColorIconos = Cfg.COLOR_ICONO;
+
+        // Colores principales a elegir (el rojo no está: se usa solo para las alertas)
+        public static readonly int[] Paleta =
+        {
+            Cfg.Rgb(255, 255, 255),   // blanco
+            Cfg.Rgb(200, 200, 200),   // gris claro
+            Cfg.Rgb(80, 170, 255),    // azul
+            Cfg.Rgb(0, 220, 220),     // cian
+            Cfg.Rgb(80, 220, 120),    // verde
+            Cfg.Rgb(255, 220, 60),    // amarillo
+            Cfg.Rgb(255, 150, 50),    // naranja
+            Cfg.Rgb(180, 120, 255),   // morado
+        };
+
+        static int E(int v) { return Math.Max(1, (int)Math.Round(v * Escala / 100.0)); }
+
+        // ---- Medidas del widget ya escaladas ----
+        public static int Alto { get { return E(Cfg.ALTO); } }
+        public static int Radio { get { return E(Cfg.RADIO_ESQUINAS); } }
+        public static int IconoX { get { return E(Cfg.ICONO_X); } }
+        public static int IconoTam { get { return E(Cfg.ICONO_TAM); } }
+        public static int EngranajeTam { get { return E(Cfg.ENGRANAJE_TAM); } }
+        public static int EngranajeMargenDerecho { get { return E(Cfg.ENGRANAJE_MARGEN_DERECHO); } }
+        public static int CandadoTam { get { return E(Cfg.CANDADO_TAM); } }
+        public static int EspacioBotones { get { return E(Cfg.ESPACIO_ENTRE_BOTONES); } }
+        public static int TextoXInicio { get { return E(Cfg.TEXTO_X_INICIO); } }
+        public static int EspacioItems { get { return E(Cfg.ESPACIO_ENTRE_ITEMS); } }
+        public static int EspacioAntesEngranaje { get { return E(Cfg.ESPACIO_ANTES_ENGRANAJE); } }
+        public static int FuenteTam { get { return E(Cfg.FUENTE_TAM); } }
+        public static int FlechaAncho { get { return E(Cfg.FLECHA_ANCHO); } }
+        public static int FlechaAlto { get { return E(Cfg.FLECHA_ALTO); } }
+        public static int TextoAjusteY { get { return (int)Math.Round(Cfg.TEXTO_AJUSTE_Y * Escala / 100.0); } }   // puede ser 0
+
+        // Mezcla dos colores (COLORREF): pctA % del primero + el resto del segundo
+        public static int Mezclar(int a, int b, int pctA)
+        {
+            int r = ((a & 255) * pctA + (b & 255) * (100 - pctA)) / 100;
+            int g = (((a >> 8) & 255) * pctA + ((b >> 8) & 255) * (100 - pctA)) / 100;
+            int bl = (((a >> 16) & 255) * pctA + ((b >> 16) & 255) * (100 - pctA)) / 100;
+            return Cfg.Rgb(r, g, bl);
+        }
+
+        static int Limitar(int v, int min, int max) { return v < min ? min : (v > max ? max : v); }
+
+        public static void Cargar()
+        {
+            Escala = Limitar(Ini.LeerInt("Escala", Cfg.ESCALA_INICIAL), Cfg.ESCALA_MINIMA, Cfg.ESCALA_MAXIMA);
+            TranspTexto = Limitar(Ini.LeerInt("TranspTexto", Cfg.TRANSPARENCIA_TEXTO_INICIAL), 0, Cfg.TRANSPARENCIA_MAXIMA);
+            ColorTexto = Ini.LeerInt("ColorTexto", Cfg.COLOR_TEXTO) & 0xFFFFFF;
+            ColorIconos = Ini.LeerInt("ColorIconos", Cfg.COLOR_ICONO) & 0xFFFFFF;
+        }
+
+        public static void Guardar()
+        {
+            Ini.GuardarInt("Escala", Escala);
+            Ini.GuardarInt("TranspTexto", TranspTexto);
+            Ini.GuardarInt("ColorTexto", ColorTexto);
+            Ini.GuardarInt("ColorIconos", ColorIconos);
+        }
+    }
+
     static partial class Ventana
     {
         // ---------- Posiciones verticales de la ventana de ajustes (calculadas desde AjCfg) ----------
-        static readonly int Y_ENCIMA = AjCfg.LISTA_Y + It.N * AjCfg.FILA_ALTO + 8;     // fila "Mantener encima"
-        static readonly int Y_DESC = Y_ENCIMA + AjCfg.FILA_ALTO + 2;                   // texto explicativo
-        static readonly int Y_TRANSP = Y_DESC + AjCfg.DESC_ALTO + 8;                   // etiqueta "Transparencia: x%"
-        static readonly int Y_SLIDER = Y_TRANSP + 24;                                  // zona de la barra
-        static readonly int Y_ESTADO = Y_SLIDER + AjCfg.SLIDER_ZONA_ALTO + 8;          // avisos
-        static readonly int ALTO_AJUSTES = Y_ESTADO + AjCfg.ESTADO_ALTO + AjCfg.MARGEN + AjCfg.ALTO_EXTRA; // alto total
+        // Son propiedades y no constantes porque la ventana cambia de alto al abrir/cerrar "Ajustes avanzados".
+        static int Y_ENCIMA { get { return AjCfg.LISTA_Y + It.N * AjCfg.FILA_ALTO + 8; } }       // fila "Mantener encima"
+        static int Y_DESC { get { return Y_ENCIMA + AjCfg.FILA_ALTO + 2; } }                     // texto explicativo
+        static int Y_AVANZ { get { return Y_DESC + AjCfg.DESC_ALTO + 4; } }                      // fila "Ajustes avanzados"
+        static int Y_AV_INICIO { get { return Y_AVANZ + AjCfg.AVANZ_FILA_ALTO + 4; } }           // primer bloque (si está abierto)
+        static int Y_BLOQUE(int i) { return Y_AV_INICIO + i * AjCfg.AVANZ_BLOQUE_ALTO; }         // barras: 0 tamaño, 1 fondo, 2 texto
+        static int Y_COLOR(int i) { return Y_AV_INICIO + 3 * AjCfg.AVANZ_BLOQUE_ALTO + i * AjCfg.AVANZ_COLOR_ALTO; }   // colores: 0 texto, 1 iconos
+        static int Y_VERSION { get { return (_avanzado ? Y_COLOR(2) : Y_AVANZ + AjCfg.AVANZ_FILA_ALTO) + 6; } }
+        static int ALTO_AJUSTES { get { return Y_VERSION + AjCfg.VERSION_ALTO + AjCfg.MARGEN + AjCfg.ALTO_EXTRA; } }   // alto total
 
         // estado de la ventana de ajustes
-        static bool _arrastrando;     // arrastrando la barra de transparencia
+        static bool _avanzado;        // desplegable "Ajustes avanzados" abierto
+        static int _slider = -1;      // barra que se está arrastrando (-1 = ninguna)
         static long _cerradoEn;       // cuándo se cerró (evita reabrir en el mismo clic)
+
+        // Barras del desplegable
+        const int SL_ESCALA = 0, SL_FONDO = 1, SL_TEXTO = 2;
 
         // =====================================================================
         //  VENTANA DE AJUSTES (dibujada a mano, con el mismo estilo del widget)
@@ -169,15 +274,55 @@ namespace ClearSys_widget
             return R(AjCfg.MARGEN, AjCfg.LISTA_Y + i * AjCfg.FILA_ALTO, AjCfg.ANCHO - AjCfg.MARGEN, AjCfg.LISTA_Y + (i + 1) * AjCfg.FILA_ALTO);
         }
         static RECT RectEncima() { return R(AjCfg.MARGEN, Y_ENCIMA, AjCfg.ANCHO - AjCfg.MARGEN, Y_ENCIMA + AjCfg.FILA_ALTO); }
-        static RECT RectSlider()
+        static RECT RectAvanz() { return R(AjCfg.MARGEN, Y_AVANZ, AjCfg.ANCHO - AjCfg.MARGEN, Y_AVANZ + AjCfg.AVANZ_FILA_ALTO); }
+
+        static RECT RectSlider(int i)
         {
-            int m = AjCfg.SLIDER_BOLA / 2;
-            return R(AjCfg.MARGEN - m, Y_SLIDER, AjCfg.ANCHO - AjCfg.MARGEN + m, Y_SLIDER + AjCfg.SLIDER_ZONA_ALTO);
+            int m = AjCfg.SLIDER_BOLA / 2, y = Y_BLOQUE(i) + AjCfg.AVANZ_ETIQUETA_ALTO;
+            return R(AjCfg.MARGEN - m, y, AjCfg.ANCHO - AjCfg.MARGEN + m, y + AjCfg.SLIDER_ZONA_ALTO);
         }
+
+        // Muestra de color k de la fila de colores "fila" (0 texto, 1 iconos)
+        static RECT RectMuestra(int fila, int k)
+        {
+            int ini = AjCfg.MARGEN + AjCfg.COLOR_ETIQUETA_ANCHO;
+            int ancho = AjCfg.ANCHO - AjCfg.MARGEN - ini;
+            int paso = (ancho - AjCfg.COLOR_BOLA) / (Tema.Paleta.Length - 1);
+            int x = ini + k * paso;
+            int y = Y_COLOR(fila) + (AjCfg.AVANZ_COLOR_ALTO - AjCfg.COLOR_BOLA) / 2;
+            return R(x, y, x + AjCfg.COLOR_BOLA, y + AjCfg.COLOR_BOLA);
+        }
+
+        static bool MuestraEn(int x, int y, out int fila, out int idx)
+        {
+            for (int f = 0; f < 2; f++)
+                for (int k = 0; k < Tema.Paleta.Length; k++)
+                    if (En(Inflar(RectMuestra(f, k), 4), x, y)) { fila = f; idx = k; return true; }
+            fila = -1; idx = -1;
+            return false;
+        }
+
         static bool EnZonaClic(int x, int y)
         {
             for (int i = 0; i < It.N; i++) if (En(RectFila(i), x, y)) return true;
-            return En(RectEncima(), x, y) || En(RectSlider(), x, y);
+            if (En(RectEncima(), x, y) || En(RectAvanz(), x, y)) return true;
+            if (!_avanzado) return false;
+            for (int i = 0; i < 3; i++) if (En(RectSlider(i), x, y)) return true;
+            return MuestraEn(x, y, out _, out _);
+        }
+
+        // Datos de cada barra
+        static int SlMin(int i) { return i == SL_ESCALA ? Cfg.ESCALA_MINIMA : 0; }
+        static int SlMax(int i) { return i == SL_ESCALA ? Cfg.ESCALA_MAXIMA : Cfg.TRANSPARENCIA_MAXIMA; }
+        static int SlValor(int i) { return i == SL_ESCALA ? Tema.Escala : (i == SL_FONDO ? S.TranspPct : Tema.TranspTexto); }
+        static string SlTexto(int i)
+        {
+            switch (i)
+            {
+                case SL_ESCALA: return "Tamaño del widget: " + Tema.Escala + "%";
+                case SL_FONDO: return "Transparencia del contorno: " + S.TranspPct + "%";
+                default: return "Transparencia de texto e iconos: " + Tema.TranspTexto + "%";
+            }
         }
 
         // ---------- dibujo de piezas ----------
@@ -213,13 +358,32 @@ namespace ClearSys_widget
             W.DeleteObject(bBola);
         }
 
-        // Barra de transparencia
-        static void DibujarSlider(IntPtr hdc)
+        // Flecha del desplegable: cerrado = apunta a la derecha, abierto = hacia abajo
+        static void DibujarFlechaAvanzado(IntPtr hdc, RECT fila)
+        {
+            int cx = fila.Right - 8, cy = (fila.Top + fila.Bottom) / 2;
+            POINT[] tri = _avanzado
+                ? new[] { new POINT(cx - 5, cy - 3), new POINT(cx + 5, cy - 3), new POINT(cx, cy + 4) }
+                : new[] { new POINT(cx - 3, cy - 5), new POINT(cx - 3, cy + 5), new POINT(cx + 4, cy) };
+
+            IntPtr b = W.CreateSolidBrush(Cfg.COLOR_TEXTO);
+            IntPtr sinBorde = W.GetStockObject(8);
+            IntPtr viejoB = W.SelectObject(hdc, b);
+            IntPtr viejoP = W.SelectObject(hdc, sinBorde);
+            W.Polygon(hdc, tri, 3);
+            W.SelectObject(hdc, viejoB);
+            W.SelectObject(hdc, viejoP);
+            W.DeleteObject(b);
+        }
+
+        // Barra deslizante i (0 tamaño, 1 transparencia del fondo, 2 transparencia de texto e iconos)
+        static void DibujarSlider(IntPtr hdc, int i)
         {
             int l = AjCfg.MARGEN, r = AjCfg.ANCHO - AjCfg.MARGEN;
-            int cy = Y_SLIDER + AjCfg.SLIDER_ZONA_ALTO / 2;
+            int cy = Y_BLOQUE(i) + AjCfg.AVANZ_ETIQUETA_ALTO + AjCfg.SLIDER_ZONA_ALTO / 2;
             int ph = AjCfg.SLIDER_PISTA_ALTO;
-            int px = l + (int)((r - l) * (S.TranspPct / (double)Cfg.TRANSPARENCIA_MAXIMA) + 0.5);
+            int min = SlMin(i), max = SlMax(i);
+            int px = l + (int)((r - l) * ((SlValor(i) - min) / (double)(max - min)) + 0.5);
 
             IntPtr bPista = W.CreateSolidBrush(AjCfg.COLOR_PISTA);
             IntPtr bLleno = W.CreateSolidBrush(Cfg.COLOR_ICONO);
@@ -243,6 +407,41 @@ namespace ClearSys_widget
             W.DeleteObject(bPista);
             W.DeleteObject(bLleno);
             W.DeleteObject(bBola);
+        }
+
+        // Fila de colores: nombre + muestras de la paleta (la elegida lleva un anillo)
+        static void DibujarMuestras(IntPtr hdc, int fila, int colorActual, string nombre)
+        {
+            const uint IZQ = 0x4 | 0x20 | 0x8000;   // DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS
+            int y = Y_COLOR(fila);
+            Texto(hdc, _fTexto, Cfg.COLOR_TEXTO, nombre,
+                R(AjCfg.MARGEN, y, AjCfg.MARGEN + AjCfg.COLOR_ETIQUETA_ANCHO, y + AjCfg.AVANZ_COLOR_ALTO), IZQ);
+
+            IntPtr sinBorde = W.GetStockObject(8);
+            IntPtr sinRelleno = W.GetStockObject(5);
+            IntPtr viejoP = W.SelectObject(hdc, sinBorde);
+
+            for (int k = 0; k < Tema.Paleta.Length; k++)
+            {
+                RECT m = RectMuestra(fila, k);
+                IntPtr b = W.CreateSolidBrush(Tema.Paleta[k]);
+                IntPtr viejoB = W.SelectObject(hdc, b);
+                W.Ellipse(hdc, m.Left, m.Top, m.Right + 1, m.Bottom + 1);
+                W.SelectObject(hdc, viejoB);
+                W.DeleteObject(b);
+
+                if (Tema.Paleta[k] == colorActual)
+                {
+                    IntPtr lapiz = W.CreatePen(0, 2, Cfg.COLOR_TEXTO);
+                    IntPtr vP = W.SelectObject(hdc, lapiz);
+                    IntPtr vB = W.SelectObject(hdc, sinRelleno);
+                    W.Ellipse(hdc, m.Left - 4, m.Top - 4, m.Right + 5, m.Bottom + 5);
+                    W.SelectObject(hdc, vP);
+                    W.SelectObject(hdc, vB);
+                    W.DeleteObject(lapiz);
+                }
+            }
+            W.SelectObject(hdc, viejoP);
         }
 
         static void DibujarAjustes(IntPtr hdcPantalla)
@@ -295,15 +494,28 @@ namespace ClearSys_widget
                 "Desmarcado: si otra ventana tapa el widget, se hiberna. Se reactiva al volver al escritorio o al pulsar la tecla Windows.",
                 R(AjCfg.MARGEN, Y_DESC, w - AjCfg.MARGEN, Y_DESC + AjCfg.DESC_ALTO), PARRAFO);
 
-            // Transparencia
-            Texto(hdc, _fTexto, Cfg.COLOR_TEXTO, "Transparencia: " + S.TranspPct + "%",
-                R(AjCfg.MARGEN, Y_TRANSP+5, w - AjCfg.MARGEN, Y_TRANSP + 22), IZQ);
-            DibujarSlider(hdc);
+            // Ajustes avanzados (desplegable)
+            RECT fa = RectAvanz();
+            Texto(hdc, _fTexto, Cfg.COLOR_TEXTO, "Ajustes avanzados",
+                R(fa.Left, fa.Top, fa.Right - 24, fa.Bottom), IZQ);
+            DibujarFlechaAvanzado(hdc, fa);
 
-            // Version
+            if (_avanzado)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    Texto(hdc, _fTexto, Cfg.COLOR_TEXTO, SlTexto(i),
+                        R(AjCfg.MARGEN, Y_BLOQUE(i), w - AjCfg.MARGEN, Y_BLOQUE(i) + AjCfg.AVANZ_ETIQUETA_ALTO), IZQ);
+                    DibujarSlider(hdc, i);
+                }
+                DibujarMuestras(hdc, 0, Tema.ColorTexto, "Texto");
+                DibujarMuestras(hdc, 1, Tema.ColorIconos, "Iconos");
+            }
+
+            // Versión
             Texto(hdc, _fPeq, Cfg.COLOR_TEXTO_APAGADO,
                 "Versión V" + Info.Version,
-                R(AjCfg.MARGEN, Y_DESC + 36, w - AjCfg.MARGEN, Y_DESC + AjCfg.DESC_ALTO ), PARRAFO);
+                R(AjCfg.MARGEN, Y_VERSION, w - AjCfg.MARGEN, Y_VERSION + AjCfg.VERSION_ALTO), IZQ);
 
             W.BitBlt(hdcPantalla, 0, 0, w, h, hdc, 0, 0, 0x00CC0020);
             W.SelectObject(hdc, bmpViejo);
@@ -326,15 +538,81 @@ namespace ClearSys_widget
             W.PostMessageW(_hwnd, WM_ENCIMA_CAMBIO, IntPtr.Zero, IntPtr.Zero);
         }
 
-        static void MoverSlider(int x)
+        // Mueve la barra i según la posición x del ratón y aplica el cambio al momento
+        static void MoverSlider(int i, int x)
         {
             int l = AjCfg.MARGEN, r = AjCfg.ANCHO - AjCfg.MARGEN;
             double t = (x - l) / (double)(r - l);
             if (t < 0) t = 0;
             if (t > 1) t = 1;
-            S.TranspPct = (int)(t * Cfg.TRANSPARENCIA_MAXIMA + 0.5);
-            AplicarTransparencia(_hwnd);
+            int v = SlMin(i) + (int)(t * (SlMax(i) - SlMin(i)) + 0.5);
+
+            switch (i)
+            {
+                case SL_ESCALA:
+                    if (v != Tema.Escala) { Tema.Escala = v; AplicarEscala(); }
+                    break;
+                case SL_FONDO:
+                    if (v != S.TranspPct) { S.TranspPct = v; AplicarTransparencia(_hwnd); }
+                    break;
+                default:
+                    if (v != Tema.TranspTexto) { Tema.TranspTexto = v; AplicarTransparencia(_hwnd); }
+                    break;
+            }
             W.InvalidateRect(_hAjustes, IntPtr.Zero, false);
+        }
+
+        static void ElegirColor(int fila, int k)
+        {
+            if (fila == 0) Tema.ColorTexto = Tema.Paleta[k];
+            else Tema.ColorIconos = Tema.Paleta[k];
+            Tema.Guardar();
+            Dibujar(_hwnd);
+        }
+
+        static void AlternarAvanzado()
+        {
+            _avanzado = !_avanzado;
+            AjustarVentanaAjustes();
+        }
+
+        // Cambia el alto de la ventana de ajustes al abrir/cerrar "Ajustes avanzados"
+        static void AjustarVentanaAjustes()
+        {
+            if (_hAjustes == IntPtr.Zero) return;
+            int w = AjCfg.ANCHO, h = ALTO_AJUSTES;
+            W.GetWindowRect(_hAjustes, out RECT r);
+            int x = r.Left, y = r.Top;
+
+            var mi = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
+            if (W.GetMonitorInfoW(W.MonitorFromWindow(_hAjustes, 2), ref mi))
+            {
+                if (y + h > mi.rcWork.Bottom) y = mi.rcWork.Bottom - h;   // si ya no cabe, sube
+                if (y < mi.rcWork.Top) y = mi.rcWork.Top;
+            }
+            N.SetWindowPos(_hAjustes, IntPtr.Zero, x, y, w, h, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+            N.SetWindowRgn(_hAjustes, N.CreateRoundRectRgn(0, 0, w + 1, h + 1, AjCfg.REDONDEO, AjCfg.REDONDEO), true);
+            W.InvalidateRect(_hAjustes, IntPtr.Zero, false);
+        }
+
+        // Si al agrandar el widget este tapa la ventana de ajustes, la mueve justo debajo (o encima)
+        static void EvitarSolape()
+        {
+            if (_hAjustes == IntPtr.Zero || _hwnd == IntPtr.Zero) return;
+            W.GetWindowRect(_hwnd, out RECT rw);
+            W.GetWindowRect(_hAjustes, out RECT ra);
+            bool solapa = ra.Left < rw.Right && ra.Right > rw.Left && ra.Top < rw.Bottom && ra.Bottom > rw.Top;
+            if (!solapa) return;
+
+            int h = ra.Bottom - ra.Top;
+            int y = rw.Bottom + 8;
+            var mi = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
+            if (W.GetMonitorInfoW(W.MonitorFromWindow(_hwnd, 2), ref mi))
+            {
+                if (y + h > mi.rcWork.Bottom) y = rw.Top - h - 8;
+                if (y < mi.rcWork.Top) y = mi.rcWork.Top;
+            }
+            N.SetWindowPos(_hAjustes, IntPtr.Zero, ra.Left, y, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
         }
 
         // ---------- WndProc de ajustes ----------
@@ -376,7 +654,7 @@ namespace ClearSys_widget
                     {
                         W.GetCursorPos(out POINT pc);
                         W.ScreenToClient(hwnd, ref pc);
-                        if (_arrastrando || EnZonaClic(pc.X, pc.Y))
+                        if (_slider >= 0 || EnZonaClic(pc.X, pc.Y))
                         {
                             W.SetCursor(W.LoadCursorW(IntPtr.Zero, (IntPtr)32649));   // IDC_HAND
                             return (IntPtr)1;
@@ -387,12 +665,19 @@ namespace ClearSys_widget
                 case WM_LBUTTONDOWN:
                     {
                         int x = (short)LO(lp), y = (short)HI(lp);
-                        if (En(RectSlider(), x, y))
+                        int sl = -1;
+                        if (_avanzado)
+                            for (int s = 0; s < 3; s++)
+                                if (En(RectSlider(s), x, y)) { sl = s; break; }
+
+                        if (sl >= 0)
                         {
-                            _arrastrando = true;
+                            _slider = sl;
                             W.SetCapture(hwnd);
-                            MoverSlider(x);
+                            MoverSlider(sl, x);
                         }
+                        else if (En(RectAvanz(), x, y)) AlternarAvanzado();
+                        else if (_avanzado && MuestraEn(x, y, out int fila, out int idx)) ElegirColor(fila, idx);
                         else if (En(RectEncima(), x, y)) AlternarEncima();
                         else
                         {
@@ -404,15 +689,18 @@ namespace ClearSys_widget
                     }
 
                 case WM_MOUSEMOVE:
-                    if (_arrastrando) MoverSlider((short)LO(lp));
+                    if (_slider >= 0) MoverSlider(_slider, (short)LO(lp));
                     return IntPtr.Zero;
 
                 case WM_LBUTTONUP:
-                    if (_arrastrando)
+                    if (_slider >= 0)
                     {
-                        _arrastrando = false;
+                        int era = _slider;
+                        _slider = -1;
                         W.ReleaseCapture();
                         Ini.GuardarAjustes();
+                        Tema.Guardar();
+                        if (era == SL_ESCALA) EvitarSolape();
                     }
                     return IntPtr.Zero;
 
@@ -427,7 +715,8 @@ namespace ClearSys_widget
                 case WM_DESTROY:
                     W.KillTimer(hwnd, (UIntPtr)1);
                     Ini.GuardarAjustes();
-                    _arrastrando = false;
+                    Tema.Guardar();
+                    _slider = -1;
                     _hAjustes = IntPtr.Zero;
                     _cerradoEn = Environment.TickCount64;
                     return IntPtr.Zero;
@@ -437,6 +726,7 @@ namespace ClearSys_widget
 
         static void CrearAjustes(IntPtr dueno)
         {
+            _avanzado = false;                                  // siempre se abre con "Ajustes avanzados" plegado
             int w = AjCfg.ANCHO, h = ALTO_AJUSTES;
             uint exEstilo = WS_EX_TOOLWINDOW | WS_EX_TOPMOST;   // TOOLWINDOW: no aparece en la barra de tareas
 

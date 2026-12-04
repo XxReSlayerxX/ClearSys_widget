@@ -44,8 +44,8 @@ namespace ClearSys_widget
         // Zona del icono del optimizador (coordenadas de la ventana)
         static RECT ZonaIcono()
         {
-            int top = (Cfg.ALTO - Cfg.ICONO_TAM) / 2;
-            return R(Cfg.ICONO_X, top, Cfg.ICONO_X + Cfg.ICONO_TAM, top + Cfg.ICONO_TAM);
+            int top = (Tema.Alto - Tema.IconoTam) / 2;
+            return R(Tema.IconoX, top, Tema.IconoX + Tema.IconoTam, top + Tema.IconoTam);
         }
 
         // Una zona del widget (coordenadas de la ventana) pasada a coordenadas de pantalla
@@ -97,7 +97,7 @@ namespace ClearSys_widget
             _xReal = r.Left;
             _yReal = r.Top;
 
-            int fw = Cfg.FLECHA_ANCHO, fh = Cfg.FLECHA_ALTO;
+            int fw = Tema.FlechaAncho, fh = Tema.FlechaAlto;
             int x = r.Left + _ancho / 2 - fw / 2;              // la flecha queda centrada sobre el widget
             if (x + fw > a.Right) x = a.Right - fw;
             if (x < a.Left) x = a.Left;
@@ -107,7 +107,7 @@ namespace ClearSys_widget
             W.KillTimer(hwnd, (UIntPtr)ID_TIMER);              // sin lecturas ni repintado mientras está oculto
             N.SetWindowPos(hwnd, IntPtr.Zero, x, a.Top, fw, fh, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
             N.SetWindowRgn(hwnd, N.CreateRoundRectRgn(0, -fh, fw + 1, fh + 1, 14, 14), true);   // solo se redondean las esquinas de abajo
-            W.InvalidateRect(hwnd, IntPtr.Zero, false);
+            Dibujar(hwnd);
         }
 
         // Despliega el widget en su posición real y reanuda las mediciones
@@ -116,13 +116,13 @@ namespace ClearSys_widget
             if (!_oculto) return;
             _oculto = false;
             _fueraDesde = 0;
-            N.SetWindowPos(hwnd, IntPtr.Zero, _xReal, _yReal, _ancho, Cfg.ALTO, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+            N.SetWindowPos(hwnd, IntPtr.Zero, _xReal, _yReal, _ancho, Tema.Alto, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
             AplicarTamano(hwnd);                               // recalcula ancho, región y guarda la posición
             Locales.ReiniciarCpu();
             Locales.Actualizar();
             W.SetTimer(hwnd, (UIntPtr)ID_TIMER, (uint)Cfg.INTERVALO_DATOS_MS, IntPtr.Zero);   // se reanuda el temporizador de datos
             S.Activo = 1;
-            W.InvalidateRect(hwnd, IntPtr.Zero, false);
+            Dibujar(hwnd);
         }
 
         static void AlternarCandado(IntPtr hwnd)
@@ -131,7 +131,7 @@ namespace ClearSys_widget
             Ini.GuardarInt("Candado", _bloqueado ? 1 : 0);
             if (_bloqueado && _hAjustes != IntPtr.Zero) W.DestroyWindow(_hAjustes);
             _fueraDesde = 0;
-            W.InvalidateRect(hwnd, IntPtr.Zero, false);
+            Dibujar(hwnd);
         }
 
         // Temporizador rápido: con candado cerrado decide si los clics atraviesan o no;
@@ -293,7 +293,7 @@ namespace ClearSys_widget
                                 if (cambioTamano)
                                     AplicarTamano(hwnd);
                                 else
-                                    W.InvalidateRect(hwnd, IntPtr.Zero, false);
+                                    Dibujar(hwnd);
 
                                 return IntPtr.Zero;
                             }
@@ -305,7 +305,7 @@ namespace ClearSys_widget
                         if (cambioTamano)
                             AplicarTamano(hwnd);
                         else
-                            W.InvalidateRect(hwnd, IntPtr.Zero, false);
+                            Dibujar(hwnd);
 
                         return IntPtr.Zero;
                     }
@@ -326,14 +326,14 @@ namespace ClearSys_widget
                             Locales.Actualizar();
                             S.Activo = 1;
                         }
-                        W.InvalidateRect(hwnd, IntPtr.Zero, false);
+                        Dibujar(hwnd);
                     }
                     return IntPtr.Zero;
 
                 case WM_PAINT:
                     {
                         IntPtr hdc = W.BeginPaint(hwnd, out PAINTSTRUCT ps);
-                        Dibujar(hdc);
+                        Dibujar(hwnd);      // se envía con UpdateLayeredWindow; hdc solo valida la zona
                         W.EndPaint(hwnd, ref ps);
                         return IntPtr.Zero;
                     }
@@ -409,7 +409,7 @@ namespace ClearSys_widget
                     ActualizarHook();
                     Locales.ReiniciarCpu();
                     S.Activo = _oculto ? 0 : 1;
-                    W.InvalidateRect(hwnd, IntPtr.Zero, false);
+                    Dibujar(hwnd);
                     return IntPtr.Zero;
 
 

@@ -3,13 +3,15 @@
 // =====================================================================
 //  QUÉ HAY AQUÍ  (parte de la clase Ventana)
 //    DibujarIcono ...... círculo con rayo (azul; ámbar mientras optimiza).
-//    DibujarEngranaje .. engranaje de ajustes (más oscuro con candado cerrado).
-//    DibujarCandado .... candado abierto (gris) o cerrado (ámbar).
+//    DibujarEngranaje .. engranaje de ajustes (más apagado con candado cerrado).
+//    DibujarCandado .... candado abierto o cerrado (siempre del color de iconos elegido).
 //    DibujarFlecha ..... flecha que queda visible cuando el widget se oculta.
 //    FormatearItem ..... convierte un dato en texto ("CPU 35%", "GPU 62°C")
 //                        y decide su color (rojo si la temperatura es alta).
-//    Dibujar ........... pinta todo el widget en memoria y lo copia a la
-//                        pantalla de una vez, para evitar parpadeo.
+//    Dibujar ........... pinta todo el widget en memoria y lo envía a la
+//                        pantalla con transparencia por píxel (clase Capa, al
+//                        final): una transparencia para el fondo/contorno y otra
+//                        para el texto y los iconos.
 //
 //  QUÉ HACE
 //    Solo dibuja; no decide nada. Lee el estado (S, Cfg y los campos de
@@ -37,12 +39,12 @@ namespace ClearSys_widget
         // Icono circular con rayo (posición/tamaño: Cfg.ICONO_X y Cfg.ICONO_TAM)
         static void DibujarIcono(IntPtr hdc, bool ocupado)
         {
-            IntPtr bCirculo = W.CreateSolidBrush(ocupado ? Cfg.COLOR_ICONO_OCUPADO : Cfg.COLOR_ICONO);
+            IntPtr bCirculo = W.CreateSolidBrush(ocupado ? Cfg.COLOR_ICONO_OCUPADO : Tema.ColorIconos);
             IntPtr sinBorde = W.GetStockObject(8);   // NULL_PEN
             IntPtr viejoB = W.SelectObject(hdc, bCirculo);
             IntPtr viejoP = W.SelectObject(hdc, sinBorde);
 
-            int tam = Cfg.ICONO_TAM, top = (Cfg.ALTO - tam) / 2, left = Cfg.ICONO_X;
+            int tam = Tema.IconoTam, top = (Tema.Alto - tam) / 2, left = Tema.IconoX;
             W.Ellipse(hdc, left, top, left + tam + 1, top + tam + 1);
 
             // Puntos del rayo relativos al centro (diseñado para tam = 28; se escala solo)
@@ -68,7 +70,7 @@ namespace ClearSys_widget
             const int dientes = 8;
             double cx = (_zonaEngranaje.Left + _zonaEngranaje.Right) / 2.0;
             double cy = (_zonaEngranaje.Top + _zonaEngranaje.Bottom) / 2.0;
-            double Rr = Cfg.ENGRANAJE_TAM / 2.0;   // radio exterior (puntas de los dientes)
+            double Rr = Tema.EngranajeTam / 2.0;   // radio exterior (puntas de los dientes)
             double r = Rr * 0.72;                  // radio interior (cuerpo)
             double paso = 2.0 * Math.PI / dientes;
 
@@ -83,7 +85,7 @@ namespace ClearSys_widget
                                                (int)Math.Floor(cy + rad[k] * Math.Sin(ang[k]) + 0.5));
             }
 
-            IntPtr bGear = W.CreateSolidBrush(_bloqueado ? Cfg.COLOR_TEXTO_APAGADO : Cfg.COLOR_ENGRANAJE);   // apagado con el candado cerrado
+            IntPtr bGear = W.CreateSolidBrush(_bloqueado ? Tema.Mezclar(Tema.ColorIconos, Cfg.COLOR_FONDO, 55) : Tema.ColorIconos);   // apagado con el candado cerrado
             IntPtr bHueco = W.CreateSolidBrush(Cfg.COLOR_FONDO);
             IntPtr sinBorde = W.GetStockObject(8);
             IntPtr viejoB = W.SelectObject(hdc, bGear);
@@ -102,13 +104,13 @@ namespace ClearSys_widget
 
         static POINT Pt(double x, double y) { return new POINT((int)Math.Floor(x + 0.5), (int)Math.Floor(y + 0.5)); }
 
-        // Candado: dos formas (abierto = gris, cerrado = ámbar). Posición/tamaño: Cfg.CANDADO_TAM
+        // Candado: dos formas (abierto / cerrado), siempre del color de iconos que eligió el usuario. Posición/tamaño: Cfg.CANDADO_TAM
         // Se dibuja como figura rellena y simétrica (argolla + cuerpo) para que no se deforme en tamaños pequeños.
         static void DibujarCandado(IntPtr hdc)
         {
             RECT z = _zonaCandado;
             int s = z.Right - z.Left;
-            int color = _bloqueado ? Cfg.COLOR_CANDADO_CERRADO : Cfg.COLOR_CANDADO_ABIERTO;
+            int color = Tema.ColorIconos;
 
             int cx = z.Left + s / 2;                                // columna central (todo se simetriza sobre ella)
             int medioCuerpo = (int)(s * 0.44);                      // medio ancho del cuerpo
@@ -165,13 +167,13 @@ namespace ClearSys_widget
         // Flecha que queda visible cuando el widget está oculto arriba
         static void DibujarFlecha(IntPtr hdc)
         {
-            int w = Cfg.FLECHA_ANCHO, h = Cfg.FLECHA_ALTO;
+            int w = Tema.FlechaAncho, h = Tema.FlechaAlto;
             RECT r = R(0, 0, w, h);
             IntPtr fondo = W.CreateSolidBrush(Cfg.COLOR_FONDO);
             W.FillRect(hdc, ref r, fondo);
             W.DeleteObject(fondo);
 
-            IntPtr brocha = W.CreateSolidBrush(Cfg.COLOR_TEXTO);
+            IntPtr brocha = W.CreateSolidBrush(Tema.ColorIconos);
             IntPtr sinBorde = W.GetStockObject(8);
             IntPtr viejoB = W.SelectObject(hdc, brocha);
             IntPtr viejoP = W.SelectObject(hdc, sinBorde);
@@ -186,7 +188,7 @@ namespace ClearSys_widget
         static string FormatearItem(int i, out int color)
         {
             int v = S.Valor[i];
-            color = Cfg.COLOR_TEXTO;
+            color = Tema.ColorTexto;
             if (i == It.GPUTEMP || i == It.CPUTEMP)
             {
                 if (v < 0) return It.Etiqueta[i] + " --\u00B0C";
@@ -197,22 +199,34 @@ namespace ClearSys_widget
             return v < 0 ? It.Etiqueta[i] + " --%" : It.Etiqueta[i] + " " + v + "%";
         }
 
-        static void Dibujar(IntPtr hdcPantalla)
+        // Opacidad 0..255 a partir de un porcentaje de transparencia (0 % = opaco)
+        static int Opacidad(int pctTransparencia)
         {
-            if (_oculto) { DibujarFlecha(hdcPantalla); return; }
+            if (pctTransparencia < 0) pctTransparencia = 0;
+            if (pctTransparencia > 100) pctTransparencia = 100;
+            return 255 * (100 - pctTransparencia) / 100;
+        }
 
+        // Pinta el widget (o la flecha si está oculto) y lo envía a la pantalla con transparencia por píxel:
+        //   fondo / contorno ........ S.TranspPct
+        //   texto e iconos .......... Tema.TranspTexto
+        static void Dibujar(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            int aFondo = Opacidad(S.TranspPct);
+            int aContenido = Opacidad(Tema.TranspTexto);
+
+            if (_oculto)
+                Capa.Presentar(hwnd, Tema.FlechaAncho, Tema.FlechaAlto, Cfg.COLOR_FONDO, aFondo, aContenido, DibujarFlecha);
+            else
+                Capa.Presentar(hwnd, _ancho, Tema.Alto, Cfg.COLOR_FONDO, aFondo, aContenido, DibujarContenido);
+        }
+
+        // Texto e iconos del widget (el fondo ya viene pintado por Capa)
+        static void DibujarContenido(IntPtr hdc)
+        {
             const uint DT_VCENTER = 4, DT_SINGLELINE = 0x20, DT_END_ELLIPSIS = 0x8000;
             const uint fmt = DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
-
-            // Doble búfer: se dibuja en memoria y luego se copia, para evitar parpadeo
-            IntPtr hdc = W.CreateCompatibleDC(hdcPantalla);
-            IntPtr bmp = W.CreateCompatibleBitmap(hdcPantalla, _ancho, Cfg.ALTO);
-            IntPtr bmpViejo = W.SelectObject(hdc, bmp);
-
-            RECT r = R(0, 0, _ancho, Cfg.ALTO);
-            IntPtr fondo = W.CreateSolidBrush(Cfg.COLOR_FONDO);
-            W.FillRect(hdc, ref r, fondo);
-            W.DeleteObject(fondo);
 
             DibujarIcono(hdc, _optimizando);
             DibujarEngranaje(hdc);
@@ -220,39 +234,150 @@ namespace ClearSys_widget
 
             W.SetBkMode(hdc, 1);
             W.SelectObject(hdc, _fuente);
-            W.SetTextColor(hdc, Cfg.COLOR_TEXTO);
-            int y0 = Cfg.TEXTO_AJUSTE_Y, y1 = Cfg.ALTO + Cfg.TEXTO_AJUSTE_Y;   // subir/bajar el texto: Cfg.TEXTO_AJUSTE_Y
+            W.SetTextColor(hdc, Tema.ColorTexto);
+            int y0 = Tema.TextoAjusteY, y1 = Tema.Alto + Tema.TextoAjusteY;   // subir/bajar el texto: Cfg.TEXTO_AJUSTE_Y
             int xFin = _zonaCandado.Left - 8;
 
             if (_optimizando)
             {
-                RECT t = R(Cfg.TEXTO_X_INICIO, y0, xFin, y1);
+                RECT t = R(Tema.TextoXInicio, y0, xFin, y1);
                 W.DrawTextW(hdc, "Optimizando...", -1, ref t, fmt);
             }
             else if (Environment.TickCount64 < _mensajeHasta)
             {
-                RECT t = R(Cfg.TEXTO_X_INICIO, y0, xFin, y1);
+                RECT t = R(Tema.TextoXInicio, y0, xFin, y1);
                 W.DrawTextW(hdc, _mensaje, -1, ref t, fmt);
             }
             else
             {
-                bool alguno = false;
                 for (int i = 0; i < It.N; i++)
                 {
                     if (!S.Mostrar[i]) continue;
-                    alguno = true;
                     string texto = FormatearItem(i, out int color);
                     W.SetTextColor(hdc, color);
-                    RECT t = R(_xItem[i], y0, _xItem[i] + _wItem[i] + Cfg.ESPACIO_ENTRE_ITEMS - 2, y1);
+                    RECT t = R(_xItem[i], y0, _xItem[i] + _wItem[i] + Tema.EspacioItems - 2, y1);
                     W.DrawTextW(hdc, texto, -1, ref t, fmt);
                 }
+            }
+        }
+    }
 
+    // #####################################################################
+    //  CAPA: dibujo con transparencia por píxel (UpdateLayeredWindow)
+    //  Dibuja con GDI en un bitmap de 32 bits y después le pone el canal alfa:
+    //    - los píxeles del color de fondo reciben la opacidad del fondo/contorno,
+    //    - el resto (texto e iconos) recibe la opacidad de texto e iconos.
+    //  Los bordes suavizados del texto reciben una opacidad intermedia.
+    // #####################################################################
+    static class Capa
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct BITMAPINFOHEADER
+        {
+            public uint biSize;
+            public int biWidth, biHeight;
+            public ushort biPlanes, biBitCount;
+            public uint biCompression, biSizeImage;
+            public int biXPelsPerMeter, biYPelsPerMeter;
+            public uint biClrUsed, biClrImportant;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct BITMAPINFO { public BITMAPINFOHEADER bmiHeader; public uint bmiColors; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+
+        [StructLayout(LayoutKind.Sequential)] struct PT { public int x, y; }
+        [StructLayout(LayoutKind.Sequential)] struct SZ { public int cx, cy; }
+
+        [DllImport("gdi32.dll")]
+        static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO pbmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+
+        [DllImport("gdi32.dll")]
+        static extern bool GdiFlush();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, IntPtr pptDst, ref SZ psize,
+                                               IntPtr hdcSrc, ref PT pptSrc, uint crKey, ref BLENDFUNCTION pblend, uint dwFlags);
+
+        // Distancia de color (0..64) a partir de la cual un píxel cuenta como "contenido" al 100 %
+        const int RANGO_BORDE = 64;
+
+        public static void Presentar(IntPtr hwnd, int w, int h, int colorFondo, int alfaFondo, int alfaContenido, Action<IntPtr> pintar)
+        {
+            if (hwnd == IntPtr.Zero || w <= 0 || h <= 0) return;
+
+            IntPtr pantalla = W.GetDC(IntPtr.Zero);
+            IntPtr hdc = W.CreateCompatibleDC(pantalla);
+
+            var bi = new BITMAPINFO();
+            bi.bmiHeader.biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>();
+            bi.bmiHeader.biWidth = w;
+            bi.bmiHeader.biHeight = -h;            // negativo = filas de arriba hacia abajo
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = 0;        // BI_RGB
+
+            IntPtr bits;
+            IntPtr bmp = CreateDIBSection(pantalla, ref bi, 0, out bits, IntPtr.Zero, 0);
+            if (bmp == IntPtr.Zero || bits == IntPtr.Zero)
+            {
+                W.DeleteDC(hdc);
+                W.ReleaseDC(IntPtr.Zero, pantalla);
+                return;
             }
 
-            W.BitBlt(hdcPantalla, 0, 0, _ancho, Cfg.ALTO, hdc, 0, 0, 0x00CC0020);
-            W.SelectObject(hdc, bmpViejo);
-            W.DeleteObject(bmp);
-            W.DeleteDC(hdc);
+            IntPtr viejo = W.SelectObject(hdc, bmp);
+            try
+            {
+                // 1) Fondo + contenido con GDI
+                RECT todo = new RECT { Left = 0, Top = 0, Right = w, Bottom = h };
+                IntPtr fondo = W.CreateSolidBrush(colorFondo);
+                W.FillRect(hdc, ref todo, fondo);
+                W.DeleteObject(fondo);
+
+                pintar(hdc);
+                GdiFlush();
+
+                // 2) Canal alfa por píxel (premultiplicado, como pide UpdateLayeredWindow)
+                int n = w * h;
+                int[] px = new int[n];
+                Marshal.Copy(bits, px, 0, n);
+
+                int fr = colorFondo & 255, fg = (colorFondo >> 8) & 255, fb = (colorFondo >> 16) & 255;
+
+                for (int i = 0; i < n; i++)
+                {
+                    uint p = (uint)px[i];
+                    int r = (int)((p >> 16) & 255), g = (int)((p >> 8) & 255), b = (int)(p & 255);
+
+                    int d = Math.Max(Math.Abs(r - fr), Math.Max(Math.Abs(g - fg), Math.Abs(b - fb)));
+                    int a = alfaFondo;
+                    if (d > 0)
+                    {
+                        int t = Math.Min(d, RANGO_BORDE);
+                        a = alfaFondo + (alfaContenido - alfaFondo) * t / RANGO_BORDE;
+                    }
+
+                    r = r * a / 255; g = g * a / 255; b = b * a / 255;
+                    px[i] = unchecked((a << 24) | (r << 16) | (g << 8) | b);
+                }
+                Marshal.Copy(px, 0, bits, n);
+
+                // 3) Enviar a la ventana
+                var tam = new SZ { cx = w, cy = h };
+                var origen = new PT { x = 0, y = 0 };
+                var mezcla = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };   // AC_SRC_OVER + AC_SRC_ALPHA
+                UpdateLayeredWindow(hwnd, pantalla, IntPtr.Zero, ref tam, hdc, ref origen, 0, ref mezcla, 2);                  // ULW_ALPHA
+            }
+            finally
+            {
+                W.SelectObject(hdc, viejo);
+                W.DeleteObject(bmp);
+                W.DeleteDC(hdc);
+                W.ReleaseDC(IntPtr.Zero, pantalla);
+            }
         }
     }
 }

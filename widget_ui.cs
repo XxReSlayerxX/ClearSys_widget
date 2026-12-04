@@ -8,7 +8,8 @@
 //    - Iconos: IconoDelExe, CargarIcono.
 //    - Bandeja del sistema: AgregarTray, QuitarTray.
 //    - Gancho de la tecla Windows: HookTeclado, ActualizarHook.
-//    - Medidas: CalcularLayout, AplicarTransparencia, AplicarRegion, AplicarTamano.
+//    - Medidas: CalcularLayout, AplicarTransparencia, AplicarRegion, AplicarTamano,
+//      AplicarEscala y CrearFuenteWidget (tamaño general elegido en Ajustes avanzados).
 //    - WidgetVisible (¿lo tapa otra ventana?, para hibernar).
 //    - IniciarOptimizacion: lanza la limpieza en un hilo (la limpieza en sí
 //      está en memory_cleaner.cs).
@@ -221,7 +222,7 @@ namespace ClearSys_widget
             IntPtr dc = W.GetDC(IntPtr.Zero);
             IntPtr viejo = W.SelectObject(dc, _fuente);
 
-            int x = Cfg.TEXTO_X_INICIO;
+            int x = Tema.TextoXInicio;
             bool alguno = false;
 
             // Calcular las posiciones y los anchos de los elementos visibles.
@@ -239,14 +240,14 @@ namespace ClearSys_widget
                 _xItem[i] = x;
                 _wItem[i] = sz.cx;
 
-                x += sz.cx + Cfg.ESPACIO_ENTRE_ITEMS;
+                x += sz.cx + Tema.EspacioItems;
                 alguno = true;
             }
 
             // Ancho ocupado por los elementos visibles.
             int finItems = alguno
-                ? x - Cfg.ESPACIO_ENTRE_ITEMS
-                : Cfg.TEXTO_X_INICIO;
+                ? x - Tema.EspacioItems
+                : Tema.TextoXInicio;
 
             // Medir el mensaje temporal, si corresponde.
             int anchoMensaje = 0;
@@ -282,47 +283,65 @@ namespace ClearSys_widget
             // El contenido puede ser la lista de datos o el mensaje temporal.
             int finContenido = Math.Max(
                 finItems,
-                Cfg.TEXTO_X_INICIO + anchoMensaje
+                Tema.TextoXInicio + anchoMensaje
             );
 
             // Añadir el espacio del engranaje y sus márgenes.
             _ancho = finContenido
-                   + Cfg.ESPACIO_ANTES_ENGRANAJE
-                   + Cfg.CANDADO_TAM
-                   + Cfg.ESPACIO_ENTRE_BOTONES
-                   + Cfg.ENGRANAJE_TAM
-                   + Cfg.ENGRANAJE_MARGEN_DERECHO;
+                   + Tema.EspacioAntesEngranaje
+                   + Tema.CandadoTam
+                   + Tema.EspacioBotones
+                   + Tema.EngranajeTam
+                   + Tema.EngranajeMargenDerecho;
 
             // Posición del engranaje: pegado a la derecha y centrado verticalmente.
             int gx = _ancho
-                   - Cfg.ENGRANAJE_MARGEN_DERECHO
-                   - Cfg.ENGRANAJE_TAM;
+                   - Tema.EngranajeMargenDerecho
+                   - Tema.EngranajeTam;
 
-            int gy = (Cfg.ALTO - Cfg.ENGRANAJE_TAM) / 2;
+            int gy = (Tema.Alto - Tema.EngranajeTam) / 2;
 
             _zonaEngranaje = R(
                 gx,
                 gy,
-                gx + Cfg.ENGRANAJE_TAM,
-                gy + Cfg.ENGRANAJE_TAM
+                gx + Tema.EngranajeTam,
+                gy + Tema.EngranajeTam
             );
 
             // Candado: a la izquierda del engranaje
-            int kx = gx - Cfg.ESPACIO_ENTRE_BOTONES - Cfg.CANDADO_TAM;
-            int ky = (Cfg.ALTO - Cfg.CANDADO_TAM) / 2;
-            _zonaCandado = R(kx, ky, kx + Cfg.CANDADO_TAM, ky + Cfg.CANDADO_TAM);
+            int kx = gx - Tema.EspacioBotones - Tema.CandadoTam;
+            int ky = (Tema.Alto - Tema.CandadoTam) / 2;
+            _zonaCandado = R(kx, ky, kx + Tema.CandadoTam, ky + Tema.CandadoTam);
         }
 
+        // La transparencia ya no usa SetLayeredWindowAttributes (una sola para todo): ahora se aplica
+        // por píxel al dibujar -> fondo/contorno: S.TranspPct | texto e iconos: Tema.TranspTexto.
+        // Ver Dibujar y la clase Capa en widget_draw.cs.
         static void AplicarTransparencia(IntPtr hwnd)
         {
-            byte alfa = (byte)(255 * (100 - S.TranspPct) / 100);
-            N.SetLayeredWindowAttributes(hwnd, 0, alfa, 2);
+            Dibujar(hwnd);
+        }
+
+        // Fuente del widget: su tamaño sigue la escala elegida en Ajustes avanzados
+        static void CrearFuenteWidget()
+        {
+            // calidad 4 = ANTIALIASED: evita franjas de color (ClearType) sobre un fondo transparente
+            IntPtr nueva = W.CreateFontW(Tema.FuenteTam, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI");
+            if (_fuente != IntPtr.Zero) W.DeleteObject(_fuente);
+            _fuente = nueva;
+        }
+
+        // Aplica un nuevo tamaño general: fuente, medidas, ventana y dibujo
+        static void AplicarEscala()
+        {
+            CrearFuenteWidget();
+            AplicarTamano(_hwnd);
         }
 
         // Redondeo del widget (Cfg.RADIO_ESQUINAS)
         static void AplicarRegion(IntPtr hwnd)
         {
-            N.SetWindowRgn(hwnd, N.CreateRoundRectRgn(0, 0, _ancho + 1, Cfg.ALTO + 1, Cfg.RADIO_ESQUINAS, Cfg.RADIO_ESQUINAS), true);
+            N.SetWindowRgn(hwnd, N.CreateRoundRectRgn(0, 0, _ancho + 1, Tema.Alto + 1, Tema.Radio, Tema.Radio), true);
         }
 
         static void AplicarTamano(IntPtr hwnd)
@@ -341,9 +360,9 @@ namespace ClearSys_widget
                 if (x + _ancho > mi.rcWork.Right) x = mi.rcWork.Right - _ancho;
                 if (x < mi.rcWork.Left) x = mi.rcWork.Left;
             }
-            N.SetWindowPos(hwnd, IntPtr.Zero, x, y, _ancho, Cfg.ALTO, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
+            N.SetWindowPos(hwnd, IntPtr.Zero, x, y, _ancho, Tema.Alto, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
             AplicarRegion(hwnd);
-            W.InvalidateRect(hwnd, IntPtr.Zero, false);
+            Dibujar(hwnd);
             GuardarPosicion();
         }
 
@@ -354,7 +373,7 @@ namespace ClearSys_widget
             if (!N.IsWindowVisible(hwnd) || N.IsIconic(hwnd)) return false;
             W.GetWindowRect(hwnd, out RECT r);
             int ys = (r.Top + r.Bottom) / 2;
-            POINT[] pts = { new POINT(r.Left + Cfg.ALTO / 2, ys), new POINT((r.Left + r.Right) / 2, ys), new POINT(r.Right - Cfg.ALTO / 2, ys) };
+            POINT[] pts = { new POINT(r.Left + Tema.Alto / 2, ys), new POINT((r.Left + r.Right) / 2, ys), new POINT(r.Right - Tema.Alto / 2, ys) };
             foreach (var p in pts)
             {
                 IntPtr h = N.WindowFromPoint(p);
@@ -406,10 +425,11 @@ namespace ClearSys_widget
             S.Init();
             Ini.PrepararRuta();
             Ini.CargarAjustes();
+            Tema.Cargar();                                   // tamaño, colores y transparencia de texto e iconos
             _bloqueado = Ini.LeerInt("Candado", 0) != 0;     // el candado se recuerda entre sesiones
 
             // Fuentes (altura negativa = altura de carácter en píxeles)
-            _fuente = W.CreateFontW(Cfg.FUENTE_TAM, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");           // widget
+            CrearFuenteWidget();                                                                                  // widget (su tamaño sigue la escala)
             _fTitulo = W.CreateFontW(-AjCfg.FUENTE_TITULO, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");    // título de ajustes
             _fTexto = W.CreateFontW(-AjCfg.FUENTE_TEXTO, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");      // filas de ajustes
             _fPeq = W.CreateFontW(-AjCfg.FUENTE_PEQ, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");          // textos pequeños
@@ -433,7 +453,7 @@ namespace ClearSys_widget
             int x = Ini.LeerInt("X", int.MinValue), y = Ini.LeerInt("Y", int.MinValue);
             bool valida = false;
             if (x != int.MinValue && y != int.MinValue)
-                valida = W.MonitorFromPoint(new POINT(x + _ancho / 2, y + Cfg.ALTO / 2), 0) != IntPtr.Zero;
+                valida = W.MonitorFromPoint(new POINT(x + _ancho / 2, y + Tema.Alto / 2), 0) != IntPtr.Zero;
             if (!valida)
             {
                 x = W.GetSystemMetrics(0) - _ancho - Cfg.MARGEN_PANTALLA_DERECHA;
@@ -442,7 +462,7 @@ namespace ClearSys_widget
 
             // WS_EX_TOOLWINDOW = NO aparece en la barra de tareas normal (el acceso es el icono de la bandeja)
             uint exWidget = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | (S.Encima ? WS_EX_TOPMOST : 0);
-            _hwnd = W.CreateWindowExW(exWidget, "MiWidgetClase", "MiWidget", WS_POPUP, x, y, _ancho, Cfg.ALTO,
+            _hwnd = W.CreateWindowExW(exWidget, "MiWidgetClase", "MiWidget", WS_POPUP, x, y, _ancho, Tema.Alto,
                 IntPtr.Zero, IntPtr.Zero, hInst, IntPtr.Zero);
             if (_hwnd == IntPtr.Zero) return;
 

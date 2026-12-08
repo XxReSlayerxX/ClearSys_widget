@@ -88,6 +88,7 @@ namespace ClearSys_widget
         static IntPtr _hook = IntPtr.Zero;
         static long _despiertoHasta;
         static bool _sobreElevado;
+        static long _rafagaHasta;         // hasta cuándo se reafirma "siempre encima" a ritmo rápido (tras cambiar la ventana en primer plano)
         static long _ultimoTopmost;       // última vez que se reafirmó "siempre encima"
 
         // bandeja del sistema
@@ -228,7 +229,7 @@ namespace ClearSys_widget
             // Calcular las posiciones y los anchos de los elementos visibles.
             for (int i = 0; i < It.N; i++)
             {
-                if (!S.Mostrar[i]) continue;
+                if (!ItemActivo(i)) continue;
 
                 W.GetTextExtentPoint32W(
                     dc,
@@ -382,6 +383,52 @@ namespace ClearSys_widget
             return false;
         }
 
+        // ---------- sensores de temperatura que el equipo no tiene ----------
+        // Si un sensor de temperatura (CPU o GPU) está activado y nunca da ninguna lectura durante Cfg.SENSOR_ESPERA_MS
+        // (o el medidor avisa Est.NO_DISP), se da por "no disponible": se oculta del widget y en Ajustes sale en gris.
+        // Se recuerda en el .ini (SinSensor0..5) y si más adelante llega a dar una lectura vuelve a quedar disponible.
+        static readonly bool[] _sinSensor = new bool[It.N];
+        static readonly bool[] _tuvoLectura = new bool[It.N];
+        static readonly long[] _vigilandoDesde = new long[It.N];
+
+        static bool EsSensorTemp(int i) { return i == It.GPUTEMP || i == It.CPUTEMP; }
+        static bool SensorNoDisponible(int i) { return _sinSensor[i]; }
+        static bool ItemActivo(int i) { return S.Mostrar[i] && !_sinSensor[i]; }   // ¿se dibuja en el widget?
+
+        static void CargarSensores()
+        {
+            for (int i = 0; i < It.N; i++)
+                if (EsSensorTemp(i)) _sinSensor[i] = Ini.LeerInt("SinSensor" + i, 0) == 1;
+        }
+
+        // Devuelve true si algún sensor cambió de estado (hay que recalcular el ancho del widget)
+        static bool ActualizarSensores()
+        {
+            bool cambio = false;
+            long ahora = Environment.TickCount64;
+            for (int i = 0; i < It.N; i++)
+            {
+                if (!EsSensorTemp(i)) continue;
+
+                if (S.Valor[i] >= 0) _tuvoLectura[i] = true;
+                if (!S.Mostrar[i]) _vigilandoDesde[i] = 0;                       // solo se vigila mientras el usuario lo tiene activado
+                else if (_vigilandoDesde[i] == 0) _vigilandoDesde[i] = ahora;
+
+                bool sin = _sinSensor[i];
+                if (S.Valor[i] >= 0) sin = false;
+                else if (S.Estado[i] == Est.NO_DISP) sin = true;
+                else if (!_tuvoLectura[i] && _vigilandoDesde[i] != 0 && ahora - _vigilandoDesde[i] > Cfg.SENSOR_ESPERA_MS) sin = true;
+
+                if (sin != _sinSensor[i])
+                {
+                    _sinSensor[i] = sin;
+                    Ini.GuardarInt("SinSensor" + i, sin ? 1 : 0);
+                    cambio = true;
+                }
+            }
+            return cambio;
+        }
+
         // ---------- optimización ----------
 
 
@@ -420,12 +467,34 @@ namespace ClearSys_widget
         // =====================================================================
         //  ARRANQUE DE LA VENTANA (lo llama Main, en Program.cs)
         // =====================================================================
+        // ---------- Escala de pantalla (DPI) ----------
+        [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+        [DllImport("user32.dll")] static extern uint GetDpiForSystem();
+        [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+
+        // Per-Monitor V2 (-4), antes de crear ninguna ventana. Si app.manifest ya lo declara, esta llamada falla sin consecuencias.
+        static void ActivarDpi()
+        {
+            try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
+        }
+        static int DpiSistema()
+        {
+            try { uint d = GetDpiForSystem(); return d >= 96 ? (int)d : 96; } catch { return 96; }
+        }
+        static int DpiVentana(IntPtr h)
+        {
+            try { uint d = GetDpiForWindow(h); return d >= 96 ? (int)d : DpiSistema(); } catch { return DpiSistema(); }
+        }
+
         public static void Ejecutar()
         {
+            ActivarDpi();
             S.Init();
             Ini.PrepararRuta();
             Ini.CargarAjustes();
+            Tema.Dpi = DpiSistema();                       // escala de pantalla de Windows (100 %, 125 %, 150 %...)
             Tema.Cargar();                                   // tamaño, colores y transparencia de texto e iconos
+            CargarSensores();                                // qué sensores de temperatura ya se supo que este equipo no tiene
             _bloqueado = Ini.LeerInt("Candado", 0) != 0;     // el candado se recuerda entre sesiones
 
             // Fuentes (altura negativa = altura de carácter en píxeles)
@@ -456,8 +525,8 @@ namespace ClearSys_widget
                 valida = W.MonitorFromPoint(new POINT(x + _ancho / 2, y + Tema.Alto / 2), 0) != IntPtr.Zero;
             if (!valida)
             {
-                x = W.GetSystemMetrics(0) - _ancho - Cfg.MARGEN_PANTALLA_DERECHA;
-                y = Cfg.MARGEN_PANTALLA_ARRIBA;
+                x = W.GetSystemMetrics(0) - _ancho - Tema.Px(Cfg.MARGEN_PANTALLA_DERECHA);
+                y = Tema.Px(Cfg.MARGEN_PANTALLA_ARRIBA);
             }
 
             // WS_EX_TOOLWINDOW = NO aparece en la barra de tareas normal (el acceso es el icono de la bandeja)
@@ -468,6 +537,10 @@ namespace ClearSys_widget
 
             if (iconoGrande != IntPtr.Zero) W.Send(_hwnd, WM_SETICON, 1, (long)iconoGrande);
             if (iconoPeq != IntPtr.Zero) W.Send(_hwnd, WM_SETICON, 0, (long)iconoPeq);
+
+            // Si la ventana quedó en un monitor con otra escala distinta a la del sistema, se ajusta antes de mostrarla
+            int dpiVentana = DpiVentana(_hwnd);
+            if (dpiVentana != Tema.Dpi) { Tema.Dpi = dpiVentana; AplicarEscala(); }
 
             AplicarTransparencia(_hwnd);
             AplicarRegion(_hwnd);

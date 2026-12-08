@@ -196,7 +196,7 @@ namespace ClearSys_widget
             IntPtr viejoP = W.SelectObject(hdc, sinBorde);
 
             W.Polygon(hdc, pts, n);                                 // argolla
-            W.RoundRect(hdc, cx - medioCuerpo, cuerpoTop, cx + medioCuerpo + 1, cuerpoBajo + 1, 4, 4);   // cuerpo
+            W.RoundRect(hdc, cx - medioCuerpo, cuerpoTop, cx + medioCuerpo + 1, cuerpoBajo + 1, Tema.Px(4), Tema.Px(4));   // cuerpo
 
             int oy = cuerpoTop + (cuerpoBajo - cuerpoTop) / 2;      // ranura de la cerradura
             RECT ranura = R(cx, oy - 1, cx + 1, oy + 3);
@@ -225,7 +225,8 @@ namespace ClearSys_widget
             IntPtr viejoB = W.SelectObject(hdc, brocha);
             IntPtr viejoP = W.SelectObject(hdc, sinBorde);
             int cx = w / 2, cy = h / 2;
-            var triangulo = new[] { new POINT(cx - 6, cy - 3), new POINT(cx + 6, cy - 3), new POINT(cx, cy + 4) };
+            int t6 = Tema.Px(6), t3 = Tema.Px(3), t4 = Tema.Px(4);   // la flecha crece con la escala de pantalla
+            var triangulo = new[] { new POINT(cx - t6, cy - t3), new POINT(cx + t6, cy - t3), new POINT(cx, cy + t4) };
             W.Polygon(hdc, triangulo, 3);
             W.SelectObject(hdc, viejoB);
             W.SelectObject(hdc, viejoP);
@@ -290,7 +291,7 @@ namespace ClearSys_widget
             {
                 for (int i = 0; i < It.N; i++)
                 {
-                    if (!S.Mostrar[i]) continue;
+                    if (!ItemActivo(i)) continue;
                     string texto = FormatearItem(i, out int color);
                     f(texto, R(_xItem[i], y0, _xItem[i] + _wItem[i] + Tema.EspacioItems - 2, y1), color);
                 }

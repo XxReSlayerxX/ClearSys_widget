@@ -76,7 +76,7 @@ namespace ClearSys_widget
         {
             if (!AreaTrabajo(hwnd, out RECT a)) return false;
             W.GetWindowRect(hwnd, out RECT r);
-            return r.Top <= a.Top + Cfg.OCULTAR_DISTANCIA_BORDE;
+            return r.Top <= a.Top + Tema.Px(Cfg.OCULTAR_DISTANCIA_BORDE);
         }
 
         // Al soltar el widget cerca del borde superior, se pega al borde
@@ -84,7 +84,7 @@ namespace ClearSys_widget
         {
             if (!AreaTrabajo(hwnd, out RECT a)) return;
             W.GetWindowRect(hwnd, out RECT r);
-            if (r.Top <= a.Top + Cfg.OCULTAR_DISTANCIA_BORDE && r.Top != a.Top)
+            if (r.Top <= a.Top + Tema.Px(Cfg.OCULTAR_DISTANCIA_BORDE) && r.Top != a.Top)
                 N.SetWindowPos(hwnd, IntPtr.Zero, r.Left, a.Top, 0, 0, N.SWP_NOSIZE | N.SWP_NOZORDER | N.SWP_NOACTIVATE);
         }
 
@@ -134,6 +134,31 @@ namespace ClearSys_widget
             Dibujar(hwnd);
         }
 
+        // ---------- Siempre encima (también sobre juegos) ----------
+        const uint WM_REAFIRMAR = WM_APP + 6;
+        delegate void WinEventDel(IntPtr hook, uint evento, IntPtr hwnd, int idObjeto, int idHijo, uint hilo, uint tiempo);
+        [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr modulo, WinEventDel proc, uint pid, uint hilo, uint flags);
+        [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+        static WinEventDel _winEventProc;      // referencia para que el GC no recoja el delegado
+        static IntPtr _hookPrimerPlano;
+
+        // Sube el widget al tope de las ventanas "siempre encima" sin quitarle el foco a nadie
+        static void SubirEncima(IntPtr hwnd)
+        {
+            N.SetWindowPos(hwnd, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
+        }
+
+        // ¿La ventana en primer plano ocupa todo un monitor? (un juego en pantalla completa o sin bordes)
+        static bool PrimerPlanoPantallaCompleta()
+        {
+            IntPtr f = N.GetForegroundWindow();
+            if (f == IntPtr.Zero || f == _hwnd) return false;
+            W.GetWindowRect(f, out RECT r);
+            var mi = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
+            if (!W.GetMonitorInfoW(W.MonitorFromWindow(f, 2), ref mi)) return false;
+            return r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom;
+        }
+
         // "Ocultar iconos": detecta qué iconos tienen el ratón cerca y repinta solo cuando cambia
         static void ActualizarIconosCerca(IntPtr hwnd, POINT c)
         {
@@ -175,7 +200,7 @@ namespace ClearSys_widget
             {
                 // Acercar el ratón a la flecha despliega el widget
                 W.GetWindowRect(hwnd, out RECT f);
-                if (En(Inflar(f, Cfg.FLECHA_ZONA_EXTRA), c.X, c.Y)) Revelar(hwnd);
+                if (En(Inflar(f, Tema.Px(Cfg.FLECHA_ZONA_EXTRA)), c.X, c.Y)) Revelar(hwnd);
                 return;
             }
 
@@ -186,7 +211,7 @@ namespace ClearSys_widget
                 return;
             }
             W.GetWindowRect(hwnd, out RECT w);
-            if (En(Inflar(w, 6), c.X, c.Y)) _fueraDesde = 0;
+            if (En(Inflar(w, Tema.Px(6)), c.X, c.Y)) _fueraDesde = 0;
             else if (_fueraDesde == 0) _fueraDesde = Environment.TickCount64;
             else if (Environment.TickCount64 - _fueraDesde >= Cfg.OCULTAR_RETARDO_MS)
             {
@@ -232,6 +257,20 @@ namespace ClearSys_widget
                     CpuTemp.Iniciar();  // hilo que mide la temperatura de la CPU
                     Fps.Iniciar();      // hilo que mide los FPS (ETW)
                     W.SetTimer(hwnd, (UIntPtr)ID_TIMER_RATON, (uint)Cfg.INTERVALO_RATON_MS, IntPtr.Zero);
+
+                    // Aviso inmediato cuando cambia la ventana en primer plano (un juego que arranca o toma el foco)
+                    IntPtr miHwnd = hwnd;
+                    _winEventProc = (_h1, _e1, _w1, _o1, _c1, _t1, _m1) => { W.PostMessageW(miHwnd, WM_REAFIRMAR, IntPtr.Zero, IntPtr.Zero); };
+                    _hookPrimerPlano = SetWinEventHook(0x0003 /*EVENT_SYSTEM_FOREGROUND*/, 0x0003, IntPtr.Zero, _winEventProc, 0, 0, 0 /*OUTOFCONTEXT*/);
+                    return IntPtr.Zero;
+
+                case WM_REAFIRMAR:
+                    if (S.Encima && !_moviendo && !_oculto)
+                    {
+                        _rafagaHasta = Environment.TickCount64 + Cfg.ENCIMA_RAFAGA_MS;
+                        _ultimoTopmost = Environment.TickCount64;
+                        SubirEncima(hwnd);
+                    }
                     return IntPtr.Zero;
 
                 case WM_TRAY:
@@ -249,11 +288,17 @@ namespace ClearSys_widget
                         {
                             TickRaton(hwnd);
 
-                            // Siempre encima: otras ventanas "encima" pueden tapar al widget; se reafirma cada 0,5 s
-                            if (S.Encima && !_moviendo && Environment.TickCount64 - _ultimoTopmost > 500)
+                            // Siempre encima: otras ventanas "encima" (p. ej. un juego) pueden tapar al widget; se reafirma cada 0,5 s,
+                            // y más rápido si hay una ventana a pantalla completa o si acaba de cambiar la ventana en primer plano
+                            if (S.Encima && !_moviendo)
                             {
-                                _ultimoTopmost = Environment.TickCount64;
-                                N.SetWindowPos(hwnd, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
+                                long ahora = Environment.TickCount64;
+                                long intervalo = (ahora < _rafagaHasta || PrimerPlanoPantallaCompleta()) ? Cfg.ENCIMA_INTERVALO_JUEGO_MS : Cfg.ENCIMA_INTERVALO_MS;
+                                if (ahora - _ultimoTopmost > intervalo)
+                                {
+                                    _ultimoTopmost = ahora;
+                                    SubirEncima(hwnd);
+                                }
                             }
 
                             // Si el icono de la bandeja no se pudo poner, se reintenta cada segundo (máx. 30 veces)
@@ -316,6 +361,7 @@ namespace ClearSys_widget
                         }
 
                         Locales.Actualizar();
+                        if (ActualizarSensores()) cambioTamano = true;   // un sensor se dio por "no disponible" (o volvió): recalcular el ancho
 
                         // Si desapareció el mensaje, recalcular y aplicar el ancho.
                         if (cambioTamano)
@@ -356,6 +402,18 @@ namespace ClearSys_widget
 
                 case WM_ERASEBKGND:
                     return (IntPtr)1;
+
+                case 0x02E0:   // WM_DPICHANGED: el widget pasó a un monitor con otra escala (o se cambió la escala de Windows)
+                    {
+                        int nuevo = LO(wp);
+                        if (nuevo >= 96 && nuevo != Tema.Dpi)
+                        {
+                            Tema.Dpi = nuevo;
+                            if (_hAjustes != IntPtr.Zero) W.DestroyWindow(_hAjustes);   // se reabre ya con la escala nueva
+                            AplicarEscala();                                            // fuente, medidas y tamaño de la ventana
+                        }
+                        return IntPtr.Zero;
+                    }
 
                 case WM_NCHITTEST:
                     {
@@ -462,6 +520,7 @@ namespace ClearSys_widget
                     W.KillTimer(hwnd, (UIntPtr)ID_TIMER);
                     W.KillTimer(hwnd, (UIntPtr)ID_TIMER_RATON);
                     if (_hook != IntPtr.Zero) { N.UnhookWindowsHookEx(_hook); _hook = IntPtr.Zero; }
+                    if (_hookPrimerPlano != IntPtr.Zero) { UnhookWinEvent(_hookPrimerPlano); _hookPrimerPlano = IntPtr.Zero; }
                     if (_hAjustes != IntPtr.Zero) W.DestroyWindow(_hAjustes);
                     if (_fuente != IntPtr.Zero) W.DeleteObject(_fuente);
                     if (_fTitulo != IntPtr.Zero) W.DeleteObject(_fTitulo);

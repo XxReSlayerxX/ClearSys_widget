@@ -109,6 +109,11 @@ namespace ClearSys_widget
         public const int INTERVALO_DATOS_MS = 1000;
         public const int MENSAJE_DURACION_MS = 5000;
         public const bool ENCIMA_INICIAL = true;
+        public const int ENCIMA_INTERVALO_MS = 500;        // cada cuánto se reafirma "siempre encima"
+        public const int ENCIMA_INTERVALO_JUEGO_MS = 150;  // lo mismo cuando hay una ventana a pantalla completa (un juego) en primer plano
+        public const int ENCIMA_RAFAGA_MS = 3000;          // al cambiar la ventana en primer plano se reafirma rápido durante este tiempo
+        public const int SENSOR_ESPERA_MS = 15000;         // sensor de temperatura activado sin ninguna lectura durante este tiempo = "no disponible"
+
         public const int TECLA_WIN_SEGUNDOS = 8;
 
         public static int Rgb(int r, int g, int b) { return r | (g << 8) | (b << 16); }
@@ -201,7 +206,12 @@ namespace ClearSys_widget
             Cfg.Rgb(180, 120, 255),   // morado
         };
 
-        static int E(int v) { return Math.Max(1, (int)Math.Round(v * Escala / 100.0)); }
+        // Escala de pantalla de Windows (96 = 100 %, 120 = 125 %, 144 = 150 %...). La fija Ventana al arrancar y al cambiar de monitor.
+        public static int Dpi = 96;
+        public static int Px(int v) { return (int)Math.Round(v * Dpi / 96.0); }          // píxeles "de diseño" (a 96 dpi) -> píxeles reales
+        public static int Logico(int v) { return (int)Math.Round(v * 96.0 / Dpi); }      // píxeles reales -> píxeles "de diseño"
+
+        static int E(int v) { return Math.Max(1, (int)Math.Round(v * Escala / 100.0 * Dpi / 96.0)); }
 
         // ---- Medidas del widget ya escaladas ----
         public static int Alto { get { return E(Cfg.ALTO); } }
@@ -221,7 +231,7 @@ namespace ClearSys_widget
         public static int ContornoTexto { get { return Cfg.CONTORNO_TEXTO <= 0 ? 0 : E(Cfg.CONTORNO_TEXTO); } }
         public static int FlechaAncho { get { return E(Cfg.FLECHA_ANCHO); } }
         public static int FlechaAlto { get { return E(Cfg.FLECHA_ALTO); } }
-        public static int TextoAjusteY { get { return (int)Math.Round(Cfg.TEXTO_AJUSTE_Y * Escala / 100.0); } }   // puede ser 0
+        public static int TextoAjusteY { get { return (int)Math.Round(Cfg.TEXTO_AJUSTE_Y * Escala / 100.0 * Dpi / 96.0); } }   // puede ser 0
 
         // Mezcla dos colores (COLORREF): pctA % del primero + el resto del segundo
         public static int Mezclar(int a, int b, int pctA)
@@ -266,6 +276,13 @@ namespace ClearSys_widget
         static int Y_COLOR(int i) { return Y_AV_INICIO + 3 * AjCfg.AVANZ_BLOQUE_ALTO + i * AjCfg.AVANZ_COLOR_ALTO; }   // colores: 0 texto, 1 iconos
         static int Y_VERSION { get { return (_avanzado ? Y_COLOR(2) : Y_AVANZ + AjCfg.AVANZ_FILA_ALTO) + 6; } }
         static int ALTO_AJUSTES { get { return Y_VERSION + AjCfg.VERSION_ALTO + AjCfg.MARGEN + AjCfg.ALTO_EXTRA; } }   // alto total
+        // La ventana de ajustes se diseña en píxeles a 96 dpi (AjCfg) y se dibuja escalada. Tamaño real de la ventana:
+        static int AnchoAjPx { get { return Tema.Px(AjCfg.ANCHO); } }
+        static int AltoAjPx { get { return Tema.Px(ALTO_AJUSTES); } }
+
+        [DllImport("gdi32.dll")] static extern int SetMapMode(IntPtr hdc, int modo);
+        [DllImport("gdi32.dll")] static extern bool SetWindowExtEx(IntPtr hdc, int x, int y, IntPtr tam);
+        [DllImport("gdi32.dll")] static extern bool SetViewportExtEx(IntPtr hdc, int x, int y, IntPtr tam);
 
         // estado de la ventana de ajustes
         static bool _avanzado;        // desplegable "Ajustes avanzados" abierto
@@ -317,7 +334,7 @@ namespace ClearSys_widget
 
         static bool EnZonaClic(int x, int y)
         {
-            for (int i = 0; i < It.N; i++) if (En(RectFila(i), x, y)) return true;
+            for (int i = 0; i < It.N; i++) if (En(RectFila(i), x, y) && !SensorNoDisponible(i)) return true;
             if (En(RectEncima(), x, y) || En(RectIconos(), x, y) || En(RectAvanz(), x, y)) return true;
             if (!_avanzado) return false;
             for (int i = 0; i < 3; i++) if (En(RectSlider(i), x, y)) return true;
@@ -347,13 +364,13 @@ namespace ClearSys_widget
         }
 
         // Interruptor tipo "píldora" alineado a la derecha de la fila
-        static void DibujarSwitch(IntPtr hdc, RECT fila, bool on)
+        static void DibujarSwitch(IntPtr hdc, RECT fila, bool on, bool deshabilitado = false)
         {
             int w = AjCfg.SWITCH_ANCHO, h = AjCfg.SWITCH_ALTO;
             int l = fila.Right - w, t = fila.Top + (AjCfg.FILA_ALTO - h) / 2;
 
-            IntPtr bFondo = W.CreateSolidBrush(on ? Cfg.COLOR_ICONO : AjCfg.COLOR_SWITCH_OFF);
-            IntPtr bBola = W.CreateSolidBrush(Cfg.COLOR_TEXTO);
+            IntPtr bFondo = W.CreateSolidBrush(deshabilitado ? Cfg.Rgb(45, 45, 45) : on ? Cfg.COLOR_ICONO : AjCfg.COLOR_SWITCH_OFF);
+            IntPtr bBola = W.CreateSolidBrush(deshabilitado ? Cfg.Rgb(95, 95, 95) : Cfg.COLOR_TEXTO);
             IntPtr sinBorde = W.GetStockObject(8);
             IntPtr viejoB = W.SelectObject(hdc, bFondo);
             IntPtr viejoP = W.SelectObject(hdc, sinBorde);
@@ -461,14 +478,20 @@ namespace ClearSys_widget
         {
             const uint IZQ = 0x0 | 0x4 | 0x20 | 0x8000;   // DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS
             const uint PARRAFO = 0x10 | 0x800;            // DT_WORDBREAK | DT_NOPREFIX
-            int w = AjCfg.ANCHO, h = ALTO_AJUSTES;
+            int w = AjCfg.ANCHO, h = ALTO_AJUSTES;           // medidas de diseño (96 dpi): todo se dibuja con ellas
+            int wd = AnchoAjPx, hd = AltoAjPx;               // medidas reales del bitmap
 
             IntPtr hdc = W.CreateCompatibleDC(hdcPantalla);
-            IntPtr bmp = W.CreateCompatibleBitmap(hdcPantalla, w, h);
+            IntPtr bmp = W.CreateCompatibleBitmap(hdcPantalla, wd, hd);
             IntPtr bmpViejo = W.SelectObject(hdc, bmp);
 
+            // Escala: 96 unidades lógicas = Dpi píxeles reales (así todo el dibujo de abajo se ajusta solo a cualquier escala)
+            SetMapMode(hdc, 8);                              // MM_ANISOTROPIC
+            SetWindowExtEx(hdc, 96, 96, IntPtr.Zero);
+            SetViewportExtEx(hdc, Tema.Dpi, Tema.Dpi, IntPtr.Zero);
+
             // Fondo (mismo color que el widget)
-            RECT todo = R(0, 0, w, h);
+            RECT todo = R(0, 0, w + 2, h + 2);
             IntPtr fondo = W.CreateSolidBrush(Cfg.COLOR_FONDO);
             W.FillRect(hdc, ref todo, fondo);
             W.DeleteObject(fondo);
@@ -493,9 +516,10 @@ namespace ClearSys_widget
             for (int i = 0; i < It.N; i++)
             {
                 RECT f = RectFila(i);
-                Texto(hdc, _fTexto, Cfg.COLOR_TEXTO, It.NombreCasilla[i],
+                bool sin = SensorNoDisponible(i);   // el equipo no tiene ese sensor: la opción se ve en gris y no se puede activar
+                Texto(hdc, _fTexto, sin ? Cfg.COLOR_TEXTO_APAGADO : Cfg.COLOR_TEXTO, sin ? It.NombreCasilla[i] + " - no disponible" : It.NombreCasilla[i],
                     R(f.Left, f.Top, f.Right - AjCfg.SWITCH_ANCHO - AjCfg.SWITCH_MARGEN_TEXTO, f.Bottom), IZQ);
-                DibujarSwitch(hdc, f, S.Mostrar[i]);
+                DibujarSwitch(hdc, f, S.Mostrar[i] && !sin, sin);
             }
 
             // "Mantener encima" + explicación
@@ -536,7 +560,8 @@ namespace ClearSys_widget
                 "Versión V" + Info.Version,
                 R(AjCfg.MARGEN, Y_VERSION, w - AjCfg.MARGEN, Y_VERSION + AjCfg.VERSION_ALTO), IZQ);
 
-            W.BitBlt(hdcPantalla, 0, 0, w, h, hdc, 0, 0, 0x00CC0020);
+            SetMapMode(hdc, 1);                              // MM_TEXT: la copia a pantalla es en píxeles reales
+            W.BitBlt(hdcPantalla, 0, 0, wd, hd, hdc, 0, 0, 0x00CC0020);
             W.SelectObject(hdc, bmpViejo);
             W.DeleteObject(bmp);
             W.DeleteDC(hdc);
@@ -545,6 +570,7 @@ namespace ClearSys_widget
         // ---------- acciones ----------
         static void AlternarDato(int i)
         {
+            if (SensorNoDisponible(i)) return;
             S.Mostrar[i] = !S.Mostrar[i];
             Ini.GuardarAjustes();
             W.PostMessageW(_hwnd, WM_LAYOUT_CAMBIO, IntPtr.Zero, IntPtr.Zero);
@@ -608,7 +634,7 @@ namespace ClearSys_widget
         static void AjustarVentanaAjustes()
         {
             if (_hAjustes == IntPtr.Zero) return;
-            int w = AjCfg.ANCHO, h = ALTO_AJUSTES;
+            int w = AnchoAjPx, h = AltoAjPx;
             W.GetWindowRect(_hAjustes, out RECT r);
             int x = r.Left, y = r.Top;
 
@@ -619,7 +645,7 @@ namespace ClearSys_widget
                 if (y < mi.rcWork.Top) y = mi.rcWork.Top;
             }
             N.SetWindowPos(_hAjustes, IntPtr.Zero, x, y, w, h, N.SWP_NOZORDER | N.SWP_NOACTIVATE);
-            N.SetWindowRgn(_hAjustes, N.CreateRoundRectRgn(0, 0, w + 1, h + 1, AjCfg.REDONDEO, AjCfg.REDONDEO), true);
+            N.SetWindowRgn(_hAjustes, N.CreateRoundRectRgn(0, 0, w + 1, h + 1, Tema.Px(AjCfg.REDONDEO), Tema.Px(AjCfg.REDONDEO)), true);
             W.InvalidateRect(_hAjustes, IntPtr.Zero, false);
         }
 
@@ -673,7 +699,7 @@ namespace ClearSys_widget
                         // La zona del título arrastra la ventana; el resto es área de clic normal
                         var p = new POINT((short)LO(lp), (short)HI(lp));
                         W.ScreenToClient(hwnd, ref p);
-                        if (p.Y >= 0 && p.Y < AjCfg.LISTA_Y - 4) return (IntPtr)HTCAPTION;
+                        if (p.Y >= 0 && Tema.Logico(p.Y) < AjCfg.LISTA_Y - 4) return (IntPtr)HTCAPTION;
                         return (IntPtr)HTCLIENT;
                     }
 
@@ -682,7 +708,7 @@ namespace ClearSys_widget
                     {
                         W.GetCursorPos(out POINT pc);
                         W.ScreenToClient(hwnd, ref pc);
-                        if (_slider >= 0 || EnZonaClic(pc.X, pc.Y))
+                        if (_slider >= 0 || EnZonaClic(Tema.Logico(pc.X), Tema.Logico(pc.Y)))
                         {
                             W.SetCursor(W.LoadCursorW(IntPtr.Zero, (IntPtr)32649));   // IDC_HAND
                             return (IntPtr)1;
@@ -692,7 +718,7 @@ namespace ClearSys_widget
 
                 case WM_LBUTTONDOWN:
                     {
-                        int x = (short)LO(lp), y = (short)HI(lp);
+                        int x = Tema.Logico((short)LO(lp)), y = Tema.Logico((short)HI(lp));   // a medidas de diseño
                         int sl = -1;
                         if (_avanzado)
                             for (int s = 0; s < 3; s++)
@@ -718,7 +744,7 @@ namespace ClearSys_widget
                     }
 
                 case WM_MOUSEMOVE:
-                    if (_slider >= 0) MoverSlider(_slider, (short)LO(lp));
+                    if (_slider >= 0) MoverSlider(_slider, Tema.Logico((short)LO(lp)));
                     return IntPtr.Zero;
 
                 case WM_LBUTTONUP:
@@ -756,7 +782,7 @@ namespace ClearSys_widget
         static void CrearAjustes(IntPtr dueno)
         {
             _avanzado = false;                                  // siempre se abre con "Ajustes avanzados" plegado
-            int w = AjCfg.ANCHO, h = ALTO_AJUSTES;
+            int w = AnchoAjPx, h = AltoAjPx;
             uint exEstilo = WS_EX_TOOLWINDOW | WS_EX_TOPMOST;   // TOOLWINDOW: no aparece en la barra de tareas
 
             // Posición: justo debajo del widget (o encima si no cabe)
@@ -776,7 +802,7 @@ namespace ClearSys_widget
             if (_hAjustes != IntPtr.Zero)
             {
                 // Esquinas redondeadas
-                N.SetWindowRgn(_hAjustes, N.CreateRoundRectRgn(0, 0, w + 1, h + 1, AjCfg.REDONDEO, AjCfg.REDONDEO), true);
+                N.SetWindowRgn(_hAjustes, N.CreateRoundRectRgn(0, 0, w + 1, h + 1, Tema.Px(AjCfg.REDONDEO), Tema.Px(AjCfg.REDONDEO)), true);
                 W.ShowWindow(_hAjustes, 5);
                 N.SetForegroundWindow(_hAjustes);   // necesita foco para detectar el clic fuera
             }

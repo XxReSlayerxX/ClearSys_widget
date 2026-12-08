@@ -36,6 +36,18 @@ namespace ClearSys_widget
         // =====================================================================
         //  DIBUJO DEL WIDGET
         // =====================================================================
+        // Iconos: con "Ocultar iconos" solo se dibujan si el ratón está cerca (bit en _iconosCerca, lo actualiza TickRaton)
+        const int IC_OPT = 1, IC_ENG = 2, IC_CAN = 4;
+        static int _iconosCerca;
+
+        static bool VerIcono(int bit)
+        {
+            if (!Tema.OcultarIconos) return true;
+            if (bit == IC_OPT && _optimizando) return true;              // optimizando: el icono ámbar se queda visible
+            if (bit == IC_ENG && _hAjustes != IntPtr.Zero) return true;  // con Ajustes abiertos se ve el engranaje
+            return (_iconosCerca & bit) != 0;
+        }
+
         // true mientras se dibuja la máscara del contorno: todo en blanco y sin huecos (rayo, agujero del engranaje, ranura del candado)
         static bool _modoMascara;
 
@@ -82,7 +94,7 @@ namespace ClearSys_widget
         // Máscara del rayo (en blanco): Capa lo rellena de negro sólido, para que no se vea el texto ni el escritorio a través de él
         static void DibujarRayoMascara(IntPtr hdc)
         {
-            if (_oculto) return;
+            if (_oculto || !VerIcono(IC_OPT)) return;
             IntPtr b = W.CreateSolidBrush(BLANCO);
             IntPtr sinBorde = W.GetStockObject(8);
             IntPtr viejoB = W.SelectObject(hdc, b);
@@ -290,9 +302,9 @@ namespace ClearSys_widget
         // Texto e iconos del widget (el fondo ya viene pintado por Capa)
         static void DibujarContenido(IntPtr hdc)
         {
-            DibujarIcono(hdc, _optimizando);
-            DibujarEngranaje(hdc);
-            DibujarCandado(hdc);
+            if (VerIcono(IC_OPT)) DibujarIcono(hdc, _optimizando);
+            if (VerIcono(IC_ENG)) DibujarEngranaje(hdc);
+            if (VerIcono(IC_CAN)) DibujarCandado(hdc);
 
             W.SetBkMode(hdc, 1);
             W.SelectObject(hdc, _fuente);
@@ -322,9 +334,9 @@ namespace ClearSys_widget
                     SetViewportOrgEx(hdc, desp[k, 0] * g, desp[k, 1] * g, IntPtr.Zero);   // desplaza todo lo que se dibuje
                     if (_oculto) { DibujarFlecha(hdc); continue; }
 
-                    DibujarIcono(hdc, _optimizando);
-                    DibujarEngranaje(hdc);
-                    DibujarCandado(hdc);
+                    if (VerIcono(IC_OPT)) DibujarIcono(hdc, _optimizando);
+                    if (VerIcono(IC_ENG)) DibujarEngranaje(hdc);
+                    if (VerIcono(IC_CAN)) DibujarCandado(hdc);
 
                     W.SetBkMode(hdc, 1);
                     W.SelectObject(hdc, _fuente);

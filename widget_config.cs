@@ -88,8 +88,9 @@ namespace ClearSys_widget
         public const string FUENTE_NOMBRE = "Segoe UI Semibold";
         public const int FUENTE_TAM = 16;
         // ---- Contorno del texto (negro, alrededor de las letras) ----
+        public const int ICONOS_DISTANCIA = 14;          // con "Ocultar iconos": a qué distancia (px a 100 %) del icono aparece al acercar el ratón
         public const int CONTORNO_TEXTO = 1;             // GROSOR en píxeles a tamaño 100 % (0 = sin contorno). 1 es el mínimo posible
-        public const int CONTORNO_FUERZA = 80;          // FUERZA del contorno (%): bájala (p. ej. 60) para que se vea más fino/suave
+        public const int CONTORNO_FUERZA = 60;          // FUERZA del contorno (%): bájala (p. ej. 60) para que se vea más fino/suave
 
         public static readonly int COLOR_FONDO = Rgb(0, 0, 0);
         public static readonly int COLOR_TEXTO = Rgb(255, 255, 255);
@@ -215,6 +216,8 @@ namespace ClearSys_widget
         public static int EspacioItems { get { return E(Cfg.ESPACIO_ENTRE_ITEMS); } }
         public static int EspacioAntesEngranaje { get { return E(Cfg.ESPACIO_ANTES_ENGRANAJE); } }
         public static int FuenteTam { get { return E(Cfg.FUENTE_TAM); } }
+        public static bool OcultarIconos;                                  // "Ocultar iconos" (Ajustes): solo se ven cerca del ratón
+        public static int IconosDistancia { get { return E(Cfg.ICONOS_DISTANCIA); } }
         public static int ContornoTexto { get { return Cfg.CONTORNO_TEXTO <= 0 ? 0 : E(Cfg.CONTORNO_TEXTO); } }
         public static int FlechaAncho { get { return E(Cfg.FLECHA_ANCHO); } }
         public static int FlechaAlto { get { return E(Cfg.FLECHA_ALTO); } }
@@ -237,6 +240,7 @@ namespace ClearSys_widget
             TranspTexto = Limitar(Ini.LeerInt("TranspTexto", Cfg.TRANSPARENCIA_TEXTO_INICIAL), 0, Cfg.TRANSPARENCIA_TEXTO_MAXIMA);
             ColorTexto = Ini.LeerInt("ColorTexto", Cfg.COLOR_TEXTO) & 0xFFFFFF;
             ColorIconos = Ini.LeerInt("ColorIconos", Cfg.COLOR_ICONO) & 0xFFFFFF;
+            OcultarIconos = Ini.LeerInt("OcultarIconos", 0) == 1;
         }
 
         public static void Guardar()
@@ -245,6 +249,7 @@ namespace ClearSys_widget
             Ini.GuardarInt("TranspTexto", TranspTexto);
             Ini.GuardarInt("ColorTexto", ColorTexto);
             Ini.GuardarInt("ColorIconos", ColorIconos);
+            Ini.GuardarInt("OcultarIconos", OcultarIconos ? 1 : 0);
         }
     }
 
@@ -254,7 +259,8 @@ namespace ClearSys_widget
         // Son propiedades y no constantes porque la ventana cambia de alto al abrir/cerrar "Ajustes avanzados".
         static int Y_ENCIMA { get { return AjCfg.LISTA_Y + It.N * AjCfg.FILA_ALTO + 8; } }       // fila "Mantener encima"
         static int Y_DESC { get { return Y_ENCIMA + AjCfg.FILA_ALTO + 2; } }                     // texto explicativo
-        static int Y_AVANZ { get { return Y_DESC + AjCfg.DESC_ALTO + 4; } }                      // fila "Ajustes avanzados"
+        static int Y_ICONOS { get { return Y_DESC + AjCfg.DESC_ALTO + 4; } }                     // fila "Ocultar iconos"
+        static int Y_AVANZ { get { return Y_ICONOS + AjCfg.FILA_ALTO + 4; } }                    // fila "Ajustes avanzados"
         static int Y_AV_INICIO { get { return Y_AVANZ + AjCfg.AVANZ_FILA_ALTO + 4; } }           // primer bloque (si está abierto)
         static int Y_BLOQUE(int i) { return Y_AV_INICIO + i * AjCfg.AVANZ_BLOQUE_ALTO; }         // barras: 0 tamaño, 1 fondo, 2 texto
         static int Y_COLOR(int i) { return Y_AV_INICIO + 3 * AjCfg.AVANZ_BLOQUE_ALTO + i * AjCfg.AVANZ_COLOR_ALTO; }   // colores: 0 texto, 1 iconos
@@ -280,6 +286,7 @@ namespace ClearSys_widget
             return R(AjCfg.MARGEN, AjCfg.LISTA_Y + i * AjCfg.FILA_ALTO, AjCfg.ANCHO - AjCfg.MARGEN, AjCfg.LISTA_Y + (i + 1) * AjCfg.FILA_ALTO);
         }
         static RECT RectEncima() { return R(AjCfg.MARGEN, Y_ENCIMA, AjCfg.ANCHO - AjCfg.MARGEN, Y_ENCIMA + AjCfg.FILA_ALTO); }
+        static RECT RectIconos() { return R(AjCfg.MARGEN, Y_ICONOS, AjCfg.ANCHO - AjCfg.MARGEN, Y_ICONOS + AjCfg.FILA_ALTO); }
         static RECT RectAvanz() { return R(AjCfg.MARGEN, Y_AVANZ, AjCfg.ANCHO - AjCfg.MARGEN, Y_AVANZ + AjCfg.AVANZ_FILA_ALTO); }
 
         static RECT RectSlider(int i)
@@ -311,7 +318,7 @@ namespace ClearSys_widget
         static bool EnZonaClic(int x, int y)
         {
             for (int i = 0; i < It.N; i++) if (En(RectFila(i), x, y)) return true;
-            if (En(RectEncima(), x, y) || En(RectAvanz(), x, y)) return true;
+            if (En(RectEncima(), x, y) || En(RectIconos(), x, y) || En(RectAvanz(), x, y)) return true;
             if (!_avanzado) return false;
             for (int i = 0; i < 3; i++) if (En(RectSlider(i), x, y)) return true;
             return MuestraEn(x, y, out _, out _);
@@ -500,6 +507,12 @@ namespace ClearSys_widget
                 "Desmarcado: si otra ventana tapa el widget, se hiberna. Se reactiva al volver al escritorio o al pulsar la tecla Windows.",
                 R(AjCfg.MARGEN, Y_DESC, w - AjCfg.MARGEN, Y_DESC + AjCfg.DESC_ALTO), PARRAFO);
 
+            // "Ocultar iconos"
+            RECT fi = RectIconos();
+            Texto(hdc, _fTexto, Cfg.COLOR_TEXTO, "Ocultar iconos",
+                R(fi.Left, fi.Top, fi.Right - AjCfg.SWITCH_ANCHO - AjCfg.SWITCH_MARGEN_TEXTO, fi.Bottom), IZQ);
+            DibujarSwitch(hdc, fi, Tema.OcultarIconos);
+
             // Ajustes avanzados (desplegable)
             RECT fa = RectAvanz();
             Texto(hdc, _fTexto, Cfg.COLOR_TEXTO, "Ajustes avanzados",
@@ -542,6 +555,15 @@ namespace ClearSys_widget
             S.Encima = !S.Encima;
             Ini.GuardarAjustes();
             W.PostMessageW(_hwnd, WM_ENCIMA_CAMBIO, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        // "Ocultar iconos": los iconos solo se ven cuando el ratón está cerca de ellos
+        static void AlternarOcultarIconos()
+        {
+            Tema.OcultarIconos = !Tema.OcultarIconos;
+            Tema.Guardar();
+            _iconosCerca = 0;
+            Dibujar(_hwnd);
         }
 
         // Mueve la barra i según la posición x del ratón y aplica el cambio al momento
@@ -685,6 +707,7 @@ namespace ClearSys_widget
                         else if (En(RectAvanz(), x, y)) AlternarAvanzado();
                         else if (_avanzado && MuestraEn(x, y, out int fila, out int idx)) ElegirColor(fila, idx);
                         else if (En(RectEncima(), x, y)) AlternarEncima();
+                        else if (En(RectIconos(), x, y)) AlternarOcultarIconos();
                         else
                         {
                             for (int i = 0; i < It.N; i++)

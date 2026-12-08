@@ -134,11 +134,27 @@ namespace ClearSys_widget
             Dibujar(hwnd);
         }
 
+        // "Ocultar iconos": detecta qué iconos tienen el ratón cerca y repinta solo cuando cambia
+        static void ActualizarIconosCerca(IntPtr hwnd, POINT c)
+        {
+            int d = Tema.IconosDistancia, m = 0;
+            if (En(Inflar(APantalla(hwnd, ZonaIcono()), d), c.X, c.Y)) m |= IC_OPT;
+            if (En(Inflar(APantalla(hwnd, _zonaEngranaje), d), c.X, c.Y)) m |= IC_ENG;
+            if (En(Inflar(APantalla(hwnd, _zonaCandado), d), c.X, c.Y)) m |= IC_CAN;
+            if (m != _iconosCerca)
+            {
+                _iconosCerca = m;
+                Dibujar(hwnd);
+            }
+        }
+
         // Temporizador rápido: con candado cerrado decide si los clics atraviesan o no;
         // con candado abierto oculta/muestra el widget según el ratón.
         static void TickRaton(IntPtr hwnd)
         {
             W.GetCursorPos(out POINT c);
+
+            if (Tema.OcultarIconos && !_oculto) ActualizarIconosCerca(hwnd, c);
 
             if (_bloqueado)
             {

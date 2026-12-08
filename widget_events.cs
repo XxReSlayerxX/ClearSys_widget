@@ -245,16 +245,16 @@ namespace ClearSys_widget
 
                 case WM_TIMER:
                     {
+                        // Siempre encima: vigila cada 100 ms si algo (p. ej. un juego) tapa el widget
+                        if ((int)wp.ToInt64() == ID_TIMER_ENCIMA)
+                        {
+                            ReafirmarEncima(hwnd);
+                            return IntPtr.Zero;
+                        }
+
                         if ((int)wp.ToInt64() == ID_TIMER_RATON)
                         {
                             TickRaton(hwnd);
-
-                            // Siempre encima: otras ventanas "encima" pueden tapar al widget; se reafirma cada 0,5 s
-                            if (S.Encima && !_moviendo && Environment.TickCount64 - _ultimoTopmost > 500)
-                            {
-                                _ultimoTopmost = Environment.TickCount64;
-                                N.SetWindowPos(hwnd, N.HWND_TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
-                            }
 
                             // Si el icono de la bandeja no se pudo poner, se reintenta cada segundo (máx. 30 veces)
                             if (!_trayOk && _reintentosTray < 30 && Environment.TickCount64 - _ultimoTray > 1000)
@@ -423,6 +423,7 @@ namespace ClearSys_widget
                     _despiertoHasta = 0;
                     N.SetWindowPos(hwnd, S.Encima ? N.HWND_TOPMOST : N.HWND_NOTOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);
                     ActualizarHook();
+                    ActualizarVigilanciaEncima();      // activa o quita la vigilancia de "siempre encima"
                     Locales.ReiniciarCpu();
                     S.Activo = _oculto ? 0 : 1;
                     Dibujar(hwnd);
@@ -461,6 +462,7 @@ namespace ClearSys_widget
                     S.Salir = 1;
                     W.KillTimer(hwnd, (UIntPtr)ID_TIMER);
                     W.KillTimer(hwnd, (UIntPtr)ID_TIMER_RATON);
+                    QuitarVigilanciaEncima();
                     if (_hook != IntPtr.Zero) { N.UnhookWindowsHookEx(_hook); _hook = IntPtr.Zero; }
                     if (_hAjustes != IntPtr.Zero) W.DestroyWindow(_hAjustes);
                     if (_fuente != IntPtr.Zero) W.DeleteObject(_fuente);

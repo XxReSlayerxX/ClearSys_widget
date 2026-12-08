@@ -8,6 +8,8 @@
 //    - Iconos: IconoDelExe, CargarIcono.
 //    - Bandeja del sistema: AgregarTray, QuitarTray.
 //    - Gancho de la tecla Windows: HookTeclado, ActualizarHook.
+//    - Siempre encima reforzado para juegos: EstaArriba, ReafirmarEncima,
+//      ActualizarVigilanciaEncima, QuitarVigilanciaEncima.
 //    - Medidas: CalcularLayout, AplicarTransparencia, AplicarRegion, AplicarTamano,
 //      AplicarEscala y CrearFuenteWidget (tamaño general elegido en Ajustes avanzados).
 //    - WidgetVisible (¿lo tapa otra ventana?, para hibernar).
@@ -56,6 +58,8 @@ namespace ClearSys_widget
         const uint ID_MENU_SALIR = 1001, ID_MENU_AJUSTES = 1002;
         const int ID_TIMER = 1;
         const int ID_TIMER_RATON = 2;            // temporizador rápido: candado y flecha
+        const int ID_TIMER_ENCIMA = 3;           // vigila el orden de ventanas (siempre encima)
+        const int INTERVALO_ENCIMA_MS = 100;
 
         // referencias para que el GC no recoja los delegados
         static readonly WndProcDel _procWidget = WndProcWidget;
@@ -88,7 +92,6 @@ namespace ClearSys_widget
         static IntPtr _hook = IntPtr.Zero;
         static long _despiertoHasta;
         static bool _sobreElevado;
-        static long _ultimoTopmost;       // última vez que se reafirmó "siempre encima"
 
         // bandeja del sistema
         static uint _msgTaskbar;          // mensaje que Windows envía cuando el Explorador se reinicia
@@ -207,6 +210,85 @@ namespace ClearSys_widget
                 N.UnhookWindowsHookEx(_hook);
                 _hook = IntPtr.Zero;
             }
+        }
+
+        // =====================================================================
+        //  SIEMPRE ENCIMA REFORZADO (juegos y simuladores)
+        //  >>> Antes se reafirmaba "encima" cada 0,5 s sin saber si estaba tapado.
+        //  >>> Ahora: se reacciona al instante cuando cambia la ventana activa
+        //      (SetWinEventHook) y además se vigila cada 100 ms. Solo se sube el
+        //      widget si hay otra ventana visible por encima.
+        //  >>> No funciona con pantalla completa EXCLUSIVA de DirectX: el juego
+        //      debe estar en "Ventana sin bordes" (Borderless).
+        // =====================================================================
+        static IntPtr _hookForeground = IntPtr.Zero, _hookMinimizar = IntPtr.Zero;
+
+        delegate void WinEventDelegate(IntPtr hook, uint evento, IntPtr hwnd, int idObjeto, int idHijo, uint hilo, uint tiempo);
+        static WinEventDelegate _winEventProc;    // referencia para que el GC no lo recoja
+
+        static class EncimaApi
+        {
+            [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr hmod, WinEventDelegate proc, uint pid, uint tid, uint flags);
+            [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
+            [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+            [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+            [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr despuesDe, int x, int y, int cx, int cy, uint flags);
+        }
+
+        // ¿Está el widget por encima de todas las ventanas visibles?
+        static bool EstaArriba(IntPtr hwnd)
+        {
+            const uint GW_HWNDPREV = 3;
+            for (IntPtr h = EncimaApi.GetWindow(hwnd, GW_HWNDPREV); h != IntPtr.Zero; h = EncimaApi.GetWindow(h, GW_HWNDPREV))
+            {
+                if (h == _hAjustes) continue;                                   // la ventana de ajustes puede estar encima
+                if (!EncimaApi.IsWindowVisible(h) || EncimaApi.IsIconic(h)) continue;
+                return false;
+            }
+            return true;
+        }
+
+        // Si algo lo tapa, lo vuelve a poner arriba del todo (sin quitarle el foco al juego)
+        static void ReafirmarEncima(IntPtr hwnd)
+        {
+            if (!S.Encima || _moviendo || hwnd == IntPtr.Zero) return;
+            if (EstaArriba(hwnd)) return;
+            const uint NOSIZE = 0x1, NOMOVE = 0x2, NOACTIVATE = 0x10, SHOWWINDOW = 0x40, NOOWNERZORDER = 0x200;
+            EncimaApi.SetWindowPos(hwnd, (IntPtr)(-1) /*HWND_TOPMOST*/, 0, 0, 0, 0, NOSIZE | NOMOVE | NOACTIVATE | SHOWWINDOW | NOOWNERZORDER);
+        }
+
+        // Windows lo llama al cambiar la ventana activa o al restaurar una ventana (justo cuando se abre un juego)
+        static void AlCambiarVentanaActiva(IntPtr hook, uint evento, IntPtr h, int idObjeto, int idHijo, uint hilo, uint tiempo)
+        {
+            ReafirmarEncima(_hwnd);
+        }
+
+        // Activa o desactiva la vigilancia según la opción "siempre encima"
+        static void ActualizarVigilanciaEncima()
+        {
+            if (_hwnd == IntPtr.Zero) return;
+            if (S.Encima)
+            {
+                if (_winEventProc == null) _winEventProc = AlCambiarVentanaActiva;
+                const uint EVENT_SYSTEM_FOREGROUND = 0x0003, EVENT_SYSTEM_MINIMIZEEND = 0x0017, WINEVENT_OUTOFCONTEXT = 0;
+                if (_hookForeground == IntPtr.Zero)
+                    _hookForeground = EncimaApi.SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _winEventProc, 0, 0, WINEVENT_OUTOFCONTEXT);
+                if (_hookMinimizar == IntPtr.Zero)
+                    _hookMinimizar = EncimaApi.SetWinEventHook(EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZEEND, IntPtr.Zero, _winEventProc, 0, 0, WINEVENT_OUTOFCONTEXT);
+                W.SetTimer(_hwnd, (UIntPtr)ID_TIMER_ENCIMA, (uint)INTERVALO_ENCIMA_MS, IntPtr.Zero);
+            }
+            else
+            {
+                QuitarVigilanciaEncima();
+            }
+        }
+
+        static void QuitarVigilanciaEncima()
+        {
+            if (_hookForeground != IntPtr.Zero) { EncimaApi.UnhookWinEvent(_hookForeground); _hookForeground = IntPtr.Zero; }
+            if (_hookMinimizar != IntPtr.Zero) { EncimaApi.UnhookWinEvent(_hookMinimizar); _hookMinimizar = IntPtr.Zero; }
+            if (_hwnd != IntPtr.Zero) W.KillTimer(_hwnd, (UIntPtr)ID_TIMER_ENCIMA);
         }
 
         // =====================================================================
@@ -473,6 +555,7 @@ namespace ClearSys_widget
             AplicarRegion(_hwnd);
             W.ShowWindow(_hwnd, 4);           // SW_SHOWNOACTIVATE
             ActualizarHook();
+            ActualizarVigilanciaEncima();     // siempre encima reforzado (juegos)
 
             while (W.GetMessageW(out MSG m, IntPtr.Zero, 0, 0) > 0)
             {

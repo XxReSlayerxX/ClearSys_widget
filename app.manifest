@@ -17,6 +17,14 @@
 		</application>
 	</compatibility>
 
+	<!-- Soporte de escala de pantalla (DPI): sin esto Windows estira la ventana y las zonas de clic se desfasan -->
+	<application xmlns="urn:schemas-microsoft-com:asm.v3">
+		<windowsSettings>
+			<dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+			<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2,PerMonitor</dpiAwareness>
+		</windowsSettings>
+	</application>
+
 	<!-- Controles modernos de Windows (necesario para el cuadro de actualización) -->
 	<dependency>
 		<dependentAssembly>
